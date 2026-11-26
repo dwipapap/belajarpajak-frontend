@@ -59,10 +59,31 @@ const tenantOptions = computed(() => [
   ...tenants.value.map(t => ({ label: t.name, value: t.id as number | undefined }))
 ])
 
-// ---- Users table (server-side pagination) ---------------------------------
+async function onViewTenantUsers(tenantId: number) {
+  usersOpen.value = true
+  selectedTenantId.value = tenantId
+  page.value = 1
+  await nextTick()
+  document.getElementById('admin-users-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// ---- Users table (server-side pagination + search) -------------------------
 const page = ref(1)
 const pageSize = 10
 const roleFilter = ref<Role | 'semua'>('semua')
+const searchInput = ref('')
+const searchQuery = ref('')
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchInput, (val) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchQuery.value = val.trim()
+  }, 300)
+})
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+})
 
 const roleFilterOptions = [
   { label: 'Semua Peran', value: 'semua' },
@@ -79,12 +100,13 @@ const { data: userList, status: usersStatus, refresh: refreshUsers } = useAsyncD
     if (isSuperadmin.value && selectedTenantId.value !== undefined) {
       query.set('tenant_id', String(selectedTenantId.value))
     }
+    if (searchQuery.value) query.set('q', searchQuery.value)
     return apiFetch<UserListResponse>(`/api/v1/users?${query.toString()}`)
   },
-  { watch: [page, roleFilter, selectedTenantId] }
+  { watch: [page, roleFilter, selectedTenantId, searchQuery] }
 )
 
-watch([roleFilter, selectedTenantId], () => {
+watch([roleFilter, selectedTenantId, searchQuery], () => {
   page.value = 1
 })
 
@@ -93,31 +115,40 @@ const columns: TableColumn<User>[] = [
   { accessorKey: 'email', header: 'Email' },
   { accessorKey: 'username', header: 'Username' },
   { accessorKey: 'role', header: 'Peran' },
+  { id: 'classes', header: 'Kelas' },
   { accessorKey: 'is_active', header: 'Status' },
   { id: 'actions' }
 ]
+
+function canManageUser(user: User): boolean {
+  return isSuperadmin.value || user.role === 'guru' || user.role === 'siswa'
+}
 
 // ---- "Tambah User" modal ---------------------------------------------------
 const modalOpen = ref(false)
 const creating = ref(false)
 const createError = ref<string | null>(null)
 
+const newUser = reactive({
+  full_name: '',
+  email: '',
+  username: '',
+  password: '',
+  role: 'siswa' as Role,
+  tenant_id: undefined as number | undefined
+})
+
 function openModal() {
   createError.value = null
+  if (isSuperadmin.value && selectedTenantId.value !== undefined) {
+    newUser.tenant_id = selectedTenantId.value
+  }
   modalOpen.value = true
 }
 
 function closeModal() {
   modalOpen.value = false
 }
-
-const newUser = reactive({
-  full_name: '',
-  email: '',
-  password: '',
-  role: 'siswa' as Role,
-  tenant_id: undefined as number | undefined
-})
 
 const creatableRoles = computed(() =>
   isSuperadmin.value
@@ -134,9 +165,23 @@ const creatableRoles = computed(() =>
 
 function validateNewUser(state: Partial<typeof newUser>) {
   const errors: { name: string, message: string }[] = []
-  if (!state.full_name) errors.push({ name: 'full_name', message: 'Nama wajib diisi' })
-  if (!state.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(state.email)) {
-    errors.push({ name: 'email', message: 'Email tidak valid' })
+  if (!state.full_name?.trim()) errors.push({ name: 'full_name', message: 'Nama wajib diisi' })
+  if (state.role === 'siswa') {
+    const uname = state.username?.trim() ?? ''
+    if (!uname) {
+      errors.push({ name: 'username', message: 'Username (NISN/NIK) wajib diisi untuk siswa' })
+    } else if (!/^[a-zA-Z0-9]+$/.test(uname)) {
+      errors.push({ name: 'username', message: 'Username hanya boleh huruf dan angka' })
+    }
+    const mail = state.email?.trim() ?? ''
+    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) {
+      errors.push({ name: 'email', message: 'Email tidak valid' })
+    }
+  } else {
+    const mail = state.email?.trim() ?? ''
+    if (!mail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) {
+      errors.push({ name: 'email', message: 'Email tidak valid' })
+    }
   }
   if (!state.password || state.password.length < 8) {
     errors.push({ name: 'password', message: 'Kata sandi minimal 8 karakter' })
@@ -151,29 +196,107 @@ async function onCreateUser() {
   creating.value = true
   createError.value = null
   try {
+    const trimmedEmail = newUser.email.trim()
+    const trimmedUsername = newUser.username.trim()
     await apiFetch<User>('/api/v1/users', {
       method: 'POST',
       body: {
-        full_name: newUser.full_name,
-        email: newUser.email,
+        full_name: newUser.full_name.trim(),
         password: newUser.password,
         role: newUser.role,
+        ...(newUser.role === 'siswa' ? { username: trimmedUsername } : {}),
+        ...(trimmedEmail ? { email: trimmedEmail } : {}),
         ...(isSuperadmin.value ? { tenant_id: newUser.tenant_id } : {})
       }
     })
     toast.add({
       title: 'Pengguna berhasil dibuat',
-      description: newUser.email,
+      description: trimmedEmail || trimmedUsername,
       color: 'success',
       icon: 'i-lucide-check-circle'
     })
     modalOpen.value = false
-    Object.assign(newUser, { full_name: '', email: '', password: '', role: 'siswa', tenant_id: undefined })
+    Object.assign(newUser, { full_name: '', email: '', username: '', password: '', role: 'siswa', tenant_id: undefined })
     await Promise.all([refreshUsers(), refreshSummary()])
   } catch (error) {
     createError.value = apiErrorMessage(error, 'Gagal membuat pengguna.')
   } finally {
     creating.value = false
+  }
+}
+
+// ---- "Edit Profil Pengguna" modal -----------------------------------------
+const editModalOpen = ref(false)
+const editTarget = ref<User | null>(null)
+const editingUser = ref(false)
+const editUserError = ref<string | null>(null)
+const editForm = reactive({
+  full_name: '',
+  email: '',
+  username: ''
+})
+
+function openEditUser(user: User) {
+  editTarget.value = user
+  editForm.full_name = user.full_name
+  editForm.email = user.email
+  editForm.username = user.username ?? ''
+  editUserError.value = null
+  editModalOpen.value = true
+}
+
+function closeEditUser() {
+  editModalOpen.value = false
+}
+
+function validateEditUser(state: typeof editForm) {
+  const errors: { name: string, message: string }[] = []
+  if (!state.full_name?.trim()) {
+    errors.push({ name: 'full_name', message: 'Nama lengkap wajib diisi' })
+  }
+  if (editTarget.value?.role === 'siswa') {
+    const uname = state.username?.trim() ?? ''
+    if (!uname) {
+      errors.push({ name: 'username', message: 'Username (NISN/NIK) wajib diisi' })
+    } else if (!/^[a-zA-Z0-9]+$/.test(uname)) {
+      errors.push({ name: 'username', message: 'Username hanya boleh huruf dan angka' })
+    }
+  } else {
+    const mail = state.email?.trim() ?? ''
+    if (!mail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) {
+      errors.push({ name: 'email', message: 'Email tidak valid' })
+    }
+  }
+  return errors
+}
+
+async function onUpdateUser() {
+  const target = editTarget.value
+  if (!target) return
+  editingUser.value = true
+  editUserError.value = null
+  try {
+    await apiFetch<User>(`/api/v1/users/${target.id}`, {
+      method: 'PATCH',
+      body: {
+        full_name: editForm.full_name.trim(),
+        ...(target.role === 'siswa'
+          ? { username: editForm.username.trim() }
+          : { email: editForm.email.trim() })
+      }
+    })
+    toast.add({
+      title: 'Profil pengguna diperbarui',
+      description: editForm.full_name.trim(),
+      color: 'success',
+      icon: 'i-lucide-check-circle'
+    })
+    editModalOpen.value = false
+    await refreshUsers()
+  } catch (error) {
+    editUserError.value = apiErrorMessage(error, 'Gagal memperbarui profil pengguna.')
+  } finally {
+    editingUser.value = false
   }
 }
 
@@ -295,7 +418,7 @@ async function onRunAction() {
         </div>
       </div>
 
-      <AdminInstanceManager :overview="platform?.tenants" @changed="refreshSummary" />
+      <AdminInstanceManager :overview="platform?.tenants" @changed="refreshSummary" @view-users="onViewTenantUsers" />
     </template>
 
     <!-- Users: below the overview for admin; collapsible and secondary for superadmin -->
@@ -319,6 +442,12 @@ async function onRunAction() {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-semibold text-default">{{ isSuperadmin ? 'Pengguna' : 'Manajemen Pengguna' }}</h2>
           <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              v-model="searchInput"
+              icon="i-lucide-search"
+              placeholder="Cari nama, email, atau NISN..."
+              class="w-56"
+            />
             <USelect
               v-if="isSuperadmin"
               v-model="selectedTenantId"
@@ -329,6 +458,7 @@ async function onRunAction() {
             <USelect v-model="roleFilter" :items="roleFilterOptions" class="w-40" />
             <AdminBulkCreateUsers
               :tenants="isSuperadmin ? tenants.map(t => ({ id: t.id, name: t.name })) : undefined"
+              :default-tenant-id="selectedTenantId"
               @created="onBulkCreated"
             />
             <UButton icon="i-lucide-plus" label="Tambah User" @click="openModal" />
@@ -345,6 +475,22 @@ async function onRunAction() {
           <template #role-cell="{ row }">
             <UBadge color="neutral" variant="subtle">{{ row.original.role }}</UBadge>
           </template>
+          <template #classes-cell="{ row }">
+            <template v-if="row.original.role === 'siswa'">
+              <div v-if="(row.original.class_names ?? []).length > 0" class="flex flex-wrap gap-1">
+                <UBadge
+                  v-for="cls in row.original.class_names"
+                  :key="cls"
+                  color="primary"
+                  variant="subtle"
+                >
+                  {{ cls }}
+                </UBadge>
+              </div>
+              <UBadge v-else color="warning" variant="subtle">Belum ada kelas</UBadge>
+            </template>
+            <span v-else class="text-muted">—</span>
+          </template>
           <template #is_active-cell="{ row }">
             <UBadge :color="row.original.is_active ? 'success' : 'neutral'" variant="subtle">
               {{ row.original.is_active ? 'Aktif' : 'Nonaktif' }}
@@ -356,6 +502,16 @@ async function onRunAction() {
           <template #actions-cell="{ row }">
             <div class="flex justify-end gap-1">
               <UButton
+                v-if="canManageUser(row.original)"
+                icon="i-lucide-pencil"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                label="Edit"
+                @click="openEditUser(row.original)"
+              />
+              <UButton
+                v-if="canManageUser(row.original)"
                 icon="i-lucide-key-round"
                 size="xs"
                 color="neutral"
@@ -393,7 +549,7 @@ async function onRunAction() {
     </UCard>
 
     <!-- Tambah User modal -->
-    <UModal v-model:open="modalOpen" title="Tambah User" description="Buat satu akun baru untuk institusi Anda. Untuk banyak akun sekaligus, gunakan Tambah Akun Massal. Akun siswa tanpa email memakai NIK/NISN sebagai username (kolom Username menampilkan — bila belum diisi).">
+    <UModal v-model:open="modalOpen" title="Tambah User" description="Buat satu akun baru untuk institusi Anda. Untuk banyak akun sekaligus, gunakan Tambah Akun Massal. Akun siswa tanpa email memakai NIK/NISN sebagai username.">
       <template #body>
         <UForm :state="newUser" :validate="validateNewUser" class="space-y-4" @submit="onCreateUser">
           <UAlert
@@ -404,20 +560,35 @@ async function onRunAction() {
             :title="createError"
           />
 
+          <UFormField name="role" label="Peran" required>
+            <USelect v-model="newUser.role" :items="creatableRoles" class="w-full" />
+          </UFormField>
+
           <UFormField name="full_name" label="Nama Lengkap" required>
             <UInput v-model="newUser.full_name" class="w-full" />
           </UFormField>
 
-          <UFormField name="email" label="Email" required>
+          <UFormField
+            v-if="newUser.role === 'siswa'"
+            name="username"
+            label="Username (NISN/NIK)"
+            required
+            help="Hanya huruf dan angka, digunakan siswa untuk masuk."
+          >
+            <UInput v-model="newUser.username" placeholder="Contoh: 0012345678" class="w-full" />
+          </UFormField>
+
+          <UFormField
+            name="email"
+            label="Email"
+            :required="newUser.role !== 'siswa'"
+            :help="newUser.role === 'siswa' ? 'Opsional untuk siswa — otomatis dibuat jika dikosongkan.' : undefined"
+          >
             <UInput v-model="newUser.email" type="text" class="w-full" />
           </UFormField>
 
           <UFormField name="password" label="Kata Sandi" required help="Minimal 8 karakter.">
             <UInput v-model="newUser.password" type="password" class="w-full" />
-          </UFormField>
-
-          <UFormField name="role" label="Peran" required>
-            <USelect v-model="newUser.role" :items="creatableRoles" class="w-full" />
           </UFormField>
 
           <UFormField v-if="isSuperadmin" name="tenant_id" label="Institusi" required>
@@ -437,12 +608,50 @@ async function onRunAction() {
       </template>
     </UModal>
 
+    <!-- Edit Profil Pengguna modal -->
+    <UModal v-model:open="editModalOpen" title="Edit Profil Pengguna" :description="editTarget ? `Ubah data akun ${editTarget.role} (${editTarget.full_name}).` : undefined">
+      <template #body>
+        <UForm :state="editForm" :validate="validateEditUser" class="space-y-4" @submit="onUpdateUser">
+          <UAlert
+            v-if="editUserError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            :title="editUserError"
+          />
+
+          <UFormField name="full_name" label="Nama Lengkap" required>
+            <UInput v-model="editForm.full_name" class="w-full" />
+          </UFormField>
+
+          <UFormField
+            v-if="editTarget?.role === 'siswa'"
+            name="username"
+            label="Username (NISN/NIK)"
+            required
+            help="Hanya huruf dan angka."
+          >
+            <UInput v-model="editForm.username" class="w-full" />
+          </UFormField>
+
+          <UFormField v-else name="email" label="Email" required>
+            <UInput v-model="editForm.email" type="text" class="w-full" />
+          </UFormField>
+
+          <div class="flex justify-end gap-2">
+            <UButton label="Batal" color="neutral" variant="ghost" @click="closeEditUser" />
+            <UButton type="submit" label="Simpan Perubahan" :loading="editingUser" />
+          </div>
+        </UForm>
+      </template>
+    </UModal>
+
     <!-- Reset password / toggle active modal -->
     <UModal v-model:open="actionOpen" :title="actionMode === 'reset' ? 'Reset Kata Sandi' : 'Ubah Status Akun'">
       <template #body>
         <div class="space-y-3 text-sm">
           <p v-if="actionMode === 'reset'">
-            Reset kata sandi <strong>{{ actionTarget?.full_name }}</strong>. Bagikan kata sandi baru ke yang bersangkutan.
+            Reset kata sandi <strong>{{ actionTarget?.full_name }}</strong>. Bagikan kata sandi baru ke yang bersangkutan. Penguncian login (15 menit) juga akan dibuka otomatis.
           </p>
           <p v-else>
             {{ actionTarget?.is_active ? 'Nonaktifkan akun' : 'Aktifkan kembali akun' }}

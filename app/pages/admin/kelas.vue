@@ -2,53 +2,70 @@
 import type { TableColumn } from '@nuxt/ui'
 import type {
   ClassDetail,
+  Role,
   SchoolClass,
+  Tenant,
   User,
   UserListResponse
 } from '~/types/api'
+import { downloadBlob } from '~/utils/tugas'
 
-definePageMeta({ middleware: 'role', roles: ['admin'] })
+definePageMeta({ middleware: 'role', roles: ['admin', 'superadmin'] })
 
+const auth = useAuth()
 const { apiFetch } = useApi()
 const toast = useToast()
+const route = useRoute()
+const router = useRouter()
+
+const isSuperadmin = computed(() => auth.user.value?.role === 'superadmin')
+
+// ---- Tenant switcher (superadmin) -------------------------------------------
+const selectedTenantId = ref<number | undefined>(
+  route.query.tenant_id ? Number(route.query.tenant_id) : undefined
+)
+
+const { data: tenants } = useAsyncData(
+  'admin-kelas-tenants',
+  async () => {
+    if (!isSuperadmin.value) return [] as Tenant[]
+    const list = await apiFetch<Tenant[]>('/api/v1/tenants')
+    if (selectedTenantId.value === undefined && list.length > 0) {
+      selectedTenantId.value = list[0]!.id
+    }
+    return list
+  },
+  { default: () => [] as Tenant[] }
+)
+
+const tenantOptions = computed(() =>
+  tenants.value.map(t => ({ label: `${t.name} (${t.slug})`, value: t.id }))
+)
+
+function tenantQueryString(): string {
+  return isSuperadmin.value && selectedTenantId.value !== undefined
+    ? `?tenant_id=${selectedTenantId.value}`
+    : ''
+}
 
 // ---- Daftar kelas -----------------------------------------------------------
 const showArchived = ref(false)
 
 const { data: classes, status: classesStatus, refresh: refreshClasses } = useAsyncData(
   'admin-classes',
-  () => apiFetch<SchoolClass[]>('/api/v1/classes'),
-  { default: () => [] as SchoolClass[] }
+  async () => {
+    if (isSuperadmin.value && selectedTenantId.value === undefined) return [] as SchoolClass[]
+    return await apiFetch<SchoolClass[]>(`/api/v1/classes${tenantQueryString()}`)
+  },
+  { default: () => [] as SchoolClass[], watch: [selectedTenantId] }
 )
-
-// Jumlah siswa per kelas: diambil dari detail tiap kelas agar kolom
-// "Jumlah Siswa" selalu akurat mengikuti data enroll terbaru.
-const studentCounts = ref<Record<number, number>>({})
-
-async function refreshStudentCounts(list: SchoolClass[]) {
-  const entries = await Promise.all(
-    list.map(async (c) => {
-      try {
-        const detail = await apiFetch<ClassDetail>(`/api/v1/classes/${c.id}`)
-        return [c.id, detail.students.length] as const
-      } catch {
-        return [c.id, 0] as const
-      }
-    })
-  )
-  studentCounts.value = Object.fromEntries(entries)
-}
-
-watch(classes, (list) => {
-  void refreshStudentCounts(list ?? [])
-}, { immediate: true })
 
 const visibleClasses = computed(() =>
   showArchived.value ? classes.value : classes.value.filter(c => !c.archived)
 )
 
 const totalSiswa = computed(() =>
-  Object.values(studentCounts.value).reduce((sum, n) => sum + n, 0)
+  classes.value.reduce((sum, c) => sum + (c.student_count ?? 0), 0)
 )
 
 const statCards = computed(() => [
@@ -66,26 +83,76 @@ const columns: TableColumn<SchoolClass>[] = [
   { id: 'actions' }
 ]
 
-// ---- Guru & siswa tenant (untuk pilihan wali kelas & enroll) -----------------
-const { data: guruList } = useAsyncData(
+// ---- Guru & siswa tenant (untuk pilihan wali kelas & bulk enroll) ------------
+async function fetchAllUsersByRole(role: Role): Promise<User[]> {
+  if (isSuperadmin.value && selectedTenantId.value === undefined) return []
+  const all: User[] = []
+  let currentPage = 1
+  while (true) {
+    const query = new URLSearchParams({
+      role,
+      page: String(currentPage),
+      size: '100'
+    })
+    if (isSuperadmin.value && selectedTenantId.value !== undefined) {
+      query.set('tenant_id', String(selectedTenantId.value))
+    }
+    const res = await apiFetch<UserListResponse>(`/api/v1/users?${query.toString()}`)
+    all.push(...res.items)
+    if (all.length >= res.total || res.items.length === 0) break
+    currentPage += 1
+  }
+  return all
+}
+
+const { data: allGuru, refresh: refreshGuru } = useAsyncData(
   'admin-kelas-guru',
-  () => apiFetch<UserListResponse>('/api/v1/users?role=guru&page=1&size=100'),
-  { default: () => ({ items: [], total: 0, page: 1, size: 100 }) }
+  () => fetchAllUsersByRole('guru'),
+  { default: () => [] as User[], watch: [selectedTenantId] }
 )
 
-const { data: siswaList, refresh: refreshSiswa } = useAsyncData(
+const { data: allSiswa, refresh: refreshSiswa } = useAsyncData(
   'admin-kelas-siswa',
-  () => apiFetch<UserListResponse>('/api/v1/users?role=siswa&page=1&size=100'),
-  { default: () => ({ items: [], total: 0, page: 1, size: 100 }) }
+  () => fetchAllUsersByRole('siswa'),
+  { default: () => [] as User[], watch: [selectedTenantId] }
 )
+
+watch(selectedTenantId, (newId) => {
+  if (!isSuperadmin.value) return
+  void router.replace({
+    query: {
+      ...route.query,
+      tenant_id: newId !== undefined ? String(newId) : undefined
+    }
+  })
+  detailOpen.value = false
+  editOpen.value = false
+  createOpen.value = false
+})
 
 const guruOptions = computed(() =>
-  guruList.value.items.map(g => ({ label: g.full_name, value: g.id }))
+  allGuru.value.map(g => ({ label: g.full_name, value: g.id }))
 )
 
-const siswaOptions = computed(() =>
-  siswaList.value.items.map(s => ({ label: `${s.full_name} (${s.email})`, value: s.id }))
-)
+// ---- Shared validation for create / edit class -----------------------------
+function validateClassForm(state: { name: string, academic_year: string, guru_id: number | undefined }) {
+  const errors: { name: string, message: string }[] = []
+  if (!state.name?.trim()) errors.push({ name: 'name', message: 'Nama kelas wajib diisi' })
+  if (!state.academic_year?.trim()) {
+    errors.push({ name: 'academic_year', message: 'Tahun ajaran wajib diisi' })
+  } else if (!/^\d{4}\/\d{4}$/.test(state.academic_year.trim())) {
+    errors.push({ name: 'academic_year', message: 'Format tahun ajaran: 2024/2025' })
+  }
+  if (!state.guru_id) errors.push({ name: 'guru_id', message: 'Pilih wali kelas (guru)' })
+  return errors
+}
+
+function defaultAcademicYear(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth() + 1
+  return m >= 7 ? `${y}/${y + 1}` : `${y - 1}/${y}`
+}
 
 // ---- "Buat Kelas" ------------------------------------------------------------
 const createOpen = ref(false)
@@ -100,31 +167,14 @@ const newClass = reactive({
 
 function openCreate() {
   createError.value = null
+  if (!newClass.academic_year) {
+    newClass.academic_year = defaultAcademicYear()
+  }
   createOpen.value = true
 }
 
 function closeCreate() {
   createOpen.value = false
-}
-
-function closeDetail() {
-  detailOpen.value = false
-}
-
-function archiveFromDetail() {
-  if (detailClass.value) void onToggleArchive(detailClass.value)
-}
-
-function validateNewClass(state: typeof newClass) {
-  const errors: { name: string, message: string }[] = []
-  if (!state.name?.trim()) errors.push({ name: 'name', message: 'Nama kelas wajib diisi' })
-  if (!state.academic_year?.trim()) {
-    errors.push({ name: 'academic_year', message: 'Tahun ajaran wajib diisi' })
-  } else if (!/^\d{4}\/\d{4}$/.test(state.academic_year.trim())) {
-    errors.push({ name: 'academic_year', message: 'Format tahun ajaran: 2024/2025' })
-  }
-  if (!state.guru_id) errors.push({ name: 'guru_id', message: 'Pilih wali kelas (guru)' })
-  return errors
 }
 
 async function onCreateClass() {
@@ -136,7 +186,8 @@ async function onCreateClass() {
       body: {
         name: newClass.name.trim(),
         academic_year: newClass.academic_year.trim(),
-        guru_id: newClass.guru_id
+        guru_id: newClass.guru_id,
+        ...(isSuperadmin.value && selectedTenantId.value !== undefined ? { tenant_id: selectedTenantId.value } : {})
       }
     })
     toast.add({
@@ -155,7 +206,60 @@ async function onCreateClass() {
   }
 }
 
-// ---- Detail + enroll ----------------------------------------------------------
+// ---- "Edit Kelas" ------------------------------------------------------------
+const editOpen = ref(false)
+const editing = ref(false)
+const editError = ref<string | null>(null)
+const editTarget = ref<SchoolClass | null>(null)
+
+const editForm = reactive({
+  name: '',
+  academic_year: '',
+  guru_id: undefined as number | undefined
+})
+
+function openEdit(row: SchoolClass) {
+  editTarget.value = row
+  editForm.name = row.name
+  editForm.academic_year = row.academic_year
+  editForm.guru_id = row.guru_id
+  editError.value = null
+  editOpen.value = true
+}
+
+function closeEdit() {
+  editOpen.value = false
+}
+
+async function onUpdateClass() {
+  if (!editTarget.value) return
+  editing.value = true
+  editError.value = null
+  try {
+    const updated = await apiFetch<SchoolClass>(`/api/v1/classes/${editTarget.value.id}`, {
+      method: 'PATCH',
+      body: {
+        name: editForm.name.trim(),
+        academic_year: editForm.academic_year.trim(),
+        guru_id: editForm.guru_id
+      }
+    })
+    toast.add({
+      title: 'Kelas diperbarui',
+      description: `${updated.name} (${updated.academic_year})`,
+      color: 'success',
+      icon: 'i-lucide-check-circle'
+    })
+    editOpen.value = false
+    await refreshClasses()
+  } catch (error) {
+    editError.value = apiErrorMessage(error, 'Gagal memperbarui kelas.')
+  } finally {
+    editing.value = false
+  }
+}
+
+// ---- Detail + bulk enroll ----------------------------------------------------
 const detailOpen = ref(false)
 const detailClass = ref<SchoolClass | null>(null)
 const { data: classDetail, status: detailStatus, refresh: refreshDetail } = useAsyncData(
@@ -166,41 +270,90 @@ const { data: classDetail, status: detailStatus, refresh: refreshDetail } = useA
       : await apiFetch<ClassDetail>(`/api/v1/classes/${detailClass.value.id}`)
 )
 
-const enrollSiswaId = ref<number | undefined>(undefined)
+const enrollSearch = ref('')
+const selectedSiswaIds = ref<number[]>([])
 const enrollBusy = ref(false)
 const unenrollBusyId = ref<number | null>(null)
 const archiveBusy = ref(false)
 
 function openDetail(row: SchoolClass) {
   detailClass.value = row
-  enrollSiswaId.value = undefined
+  enrollSearch.value = ''
+  selectedSiswaIds.value = []
   detailOpen.value = true
-  void refreshDetail()
+  void Promise.all([refreshDetail(), refreshSiswa()])
+}
+
+function closeDetail() {
+  detailOpen.value = false
+}
+
+function archiveFromDetail() {
+  if (detailClass.value) void onToggleArchive(detailClass.value)
 }
 
 function enrolledIds(detail: ClassDetail | null): Set<number> {
   return new Set((detail?.students ?? []).map(s => s.id))
 }
 
-const enrollableOptions = computed(() => {
+const unenrolledCandidates = computed(() => {
   const taken = enrolledIds(classDetail.value ?? null)
-  return siswaOptions.value.filter(o => !taken.has(o.value as number))
+  return allSiswa.value.filter(s => !taken.has(s.id))
 })
 
-async function onEnroll() {
-  if (!detailClass.value || !enrollSiswaId.value) return
+const filteredCandidates = computed(() => {
+  const q = enrollSearch.value.trim().toLowerCase()
+  if (!q) return unenrolledCandidates.value
+  return unenrolledCandidates.value.filter(s =>
+    s.full_name.toLowerCase().includes(q)
+    || (s.username ?? '').toLowerCase().includes(q)
+    || s.email.toLowerCase().includes(q)
+  )
+})
+
+function toggleSiswaSelection(id: number, checked: boolean) {
+  if (checked) {
+    if (!selectedSiswaIds.value.includes(id)) {
+      selectedSiswaIds.value = [...selectedSiswaIds.value, id]
+    }
+  } else {
+    selectedSiswaIds.value = selectedSiswaIds.value.filter(x => x !== id)
+  }
+}
+
+function selectAllWithoutClass() {
+  const ids = filteredCandidates.value
+    .filter(s => (s.class_names ?? []).length === 0)
+    .map(s => s.id)
+  selectedSiswaIds.value = Array.from(new Set([...selectedSiswaIds.value, ...ids]))
+}
+
+function selectAllVisible() {
+  const ids = filteredCandidates.value.map(s => s.id)
+  selectedSiswaIds.value = Array.from(new Set([...selectedSiswaIds.value, ...ids]))
+}
+
+function clearSelection() {
+  selectedSiswaIds.value = []
+}
+
+async function onBulkEnroll() {
+  if (!detailClass.value || !selectedSiswaIds.value.length) return
   enrollBusy.value = true
   try {
-    await apiFetch<ClassDetail>(`/api/v1/classes/${detailClass.value.id}/enrollments`, {
-      method: 'POST',
-      body: { siswa_id: enrollSiswaId.value }
-    })
+    const ids = [...selectedSiswaIds.value]
+    for (let i = 0; i < ids.length; i += 200) {
+      await apiFetch<ClassDetail>(`/api/v1/classes/${detailClass.value.id}/enrollments/bulk`, {
+        method: 'POST',
+        body: { siswa_ids: ids.slice(i, i + 200) }
+      })
+    }
     toast.add({
-      title: 'Siswa ditambahkan ke kelas',
+      title: `${ids.length} siswa ditambahkan ke kelas`,
       color: 'success',
       icon: 'i-lucide-user-plus'
     })
-    enrollSiswaId.value = undefined
+    selectedSiswaIds.value = []
     await Promise.all([refreshDetail(), refreshClasses(), refreshSiswa()])
   } catch (error) {
     toast.add({ title: 'Gagal menambahkan siswa', description: apiErrorMessage(error), color: 'error', icon: 'i-lucide-circle-alert' })
@@ -222,15 +375,13 @@ async function onUnenroll(siswa: User) {
       color: 'success',
       icon: 'i-lucide-user-minus'
     })
-    await Promise.all([refreshDetail(), refreshClasses()])
+    await Promise.all([refreshDetail(), refreshClasses(), refreshSiswa()])
   } catch (error) {
     toast.add({ title: 'Gagal mengeluarkan siswa', description: apiErrorMessage(error), color: 'error', icon: 'i-lucide-circle-alert' })
   } finally {
     unenrollBusyId.value = null
   }
 }
-
-import { downloadBlob } from '~/utils/tugas'
 
 async function onToggleArchive(row: SchoolClass) {
   archiveBusy.value = true
@@ -294,6 +445,13 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <USelect
+          v-if="isSuperadmin"
+          v-model="selectedTenantId"
+          :items="tenantOptions"
+          placeholder="Pilih Instansi"
+          class="w-60"
+        />
         <UButton
           to="/admin"
           icon="i-lucide-arrow-left"
@@ -301,7 +459,12 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
           color="neutral"
           variant="soft"
         />
-        <UButton icon="i-lucide-plus" label="Buat Kelas" @click="openCreate" />
+        <UButton
+          icon="i-lucide-plus"
+          label="Buat Kelas"
+          :disabled="isSuperadmin && selectedTenantId === undefined"
+          @click="openCreate"
+        />
       </div>
     </div>
 
@@ -327,7 +490,7 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
           <h2 class="font-semibold text-default">Daftar Kelas</h2>
           <div class="flex items-center gap-3">
             <UCheckbox v-model="showArchived" label="Tampilkan arsip" />
-            <UButton icon="i-lucide-refresh-cw" color="neutral" variant="soft" label="Muat Ulang" @click="refreshClasses()" />
+            <UButton icon="i-lucide-refresh-cw" color="neutral" variant="soft" label="Muat Ulang" @click="() => { refreshClasses(); refreshGuru(); refreshSiswa() }" />
           </div>
         </div>
       </template>
@@ -343,7 +506,7 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
           </template>
           <template #students-cell="{ row }">
             <UBadge color="neutral" variant="subtle">
-              {{ studentCounts[row.original.id] ?? '…' }} siswa
+              {{ row.original.student_count ?? 0 }} siswa
             </UBadge>
           </template>
           <template #archived-cell="{ row }">
@@ -370,6 +533,14 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
                 label="CSV"
                 :loading="exportBusyKey === `${row.original.id}-csv`"
                 @click="exportClassRekap(row.original, 'csv')"
+              />
+              <UButton
+                icon="i-lucide-pencil"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                label="Edit"
+                @click="openEdit(row.original)"
               />
               <UButton
                 icon="i-lucide-users"
@@ -404,7 +575,7 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
     <!-- Modal buat kelas -->
     <UModal v-model:open="createOpen" title="Buat Kelas" description="Buat kelas baru untuk institusi Anda, lalu daftarkan siswanya.">
       <template #body>
-        <UForm :state="newClass" :validate="validateNewClass" class="space-y-4" @submit="onCreateClass">
+        <UForm :state="newClass" :validate="validateClassForm" class="space-y-4" @submit="onCreateClass">
           <UAlert
             v-if="createError"
             color="error"
@@ -421,7 +592,7 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
             <UInput v-model="newClass.academic_year" class="w-full" placeholder="2024/2025" />
           </UFormField>
 
-          <UFormField name="guru_id" label="Wali Kelas" required help="Hanya guru dari institusi Anda yang bisa dipilih.">
+          <UFormField name="guru_id" label="Wali Kelas" required help="Hanya guru dari institusi terpilih yang bisa dipilih.">
             <USelect
               v-model="newClass.guru_id"
               :items="guruOptions"
@@ -438,40 +609,145 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
       </template>
     </UModal>
 
-    <!-- Modal kelola siswa -->
+    <!-- Modal edit kelas -->
+    <UModal v-model:open="editOpen" title="Edit Kelas" :description="editTarget ? `Ubah nama, tahun ajaran, atau wali kelas ${editTarget.name}.` : undefined">
+      <template #body>
+        <UForm :state="editForm" :validate="validateClassForm" class="space-y-4" @submit="onUpdateClass">
+          <UAlert
+            v-if="editError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            :title="editError"
+          />
+
+          <UFormField name="name" label="Nama Kelas" required>
+            <UInput v-model="editForm.name" class="w-full" />
+          </UFormField>
+
+          <UFormField name="academic_year" label="Tahun Ajaran" required help="Format: 2024/2025.">
+            <UInput v-model="editForm.academic_year" class="w-full" />
+          </UFormField>
+
+          <UFormField name="guru_id" label="Wali Kelas" required>
+            <USelect
+              v-model="editForm.guru_id"
+              :items="guruOptions"
+              placeholder="Pilih guru"
+              class="w-full"
+            />
+          </UFormField>
+
+          <div class="flex justify-end gap-2">
+            <UButton label="Batal" color="neutral" variant="ghost" @click="closeEdit" />
+            <UButton type="submit" label="Simpan Perubahan" :loading="editing" />
+          </div>
+        </UForm>
+      </template>
+    </UModal>
+
+    <!-- Modal kelola siswa (bulk enroll) -->
     <UModal
       v-model:open="detailOpen"
       :title="detailClass ? `Kelas ${detailClass.name}` : 'Kelas'"
       :description="detailClass ? `Tahun ajaran ${detailClass.academic_year} — Wali: ${detailClass.guru?.full_name ?? '—'}` : undefined"
+      :ui="{ content: 'sm:max-w-2xl' }"
     >
       <template #body>
         <div v-if="detailStatus === 'pending'" class="py-6 text-center text-sm text-muted">
           Memuat…
         </div>
         <template v-else-if="classDetail">
-          <!-- Tambah siswa -->
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <UFormField label="Tambah Siswa" class="flex-1" help="Hanya siswa dari institusi Anda yang bisa didaftarkan.">
-              <USelect
-                v-model="enrollSiswaId"
-                :items="enrollableOptions"
-                placeholder="Pilih siswa"
-                class="w-full"
-              />
-            </UFormField>
-            <UButton
-              icon="i-lucide-user-plus"
-              label="Tambahkan"
-              :disabled="!enrollSiswaId"
-              :loading="enrollBusy"
-              @click="onEnroll"
+          <!-- Tambah siswa massal -->
+          <div class="space-y-3 rounded-md border border-default p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-sm font-semibold text-default">Tambah Siswa ke Kelas</p>
+              <span class="text-xs text-muted">{{ selectedSiswaIds.length }} dipilih</span>
+            </div>
+
+            <UInput
+              v-model="enrollSearch"
+              icon="i-lucide-search"
+              placeholder="Cari nama, NISN, atau email siswa..."
+              size="sm"
+              class="w-full"
             />
+
+            <div class="flex flex-wrap gap-1.5">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="soft"
+                label="Pilih semua belum punya kelas"
+                :disabled="!filteredCandidates.some(s => (s.class_names ?? []).length === 0)"
+                @click="selectAllWithoutClass"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="soft"
+                label="Pilih semua tampil"
+                :disabled="!filteredCandidates.length"
+                @click="selectAllVisible"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                label="Bersihkan pilihan"
+                :disabled="!selectedSiswaIds.length"
+                @click="clearSelection"
+              />
+            </div>
+
+            <div v-if="filteredCandidates.length" class="max-h-52 divide-y divide-default overflow-y-auto rounded-md border border-default">
+              <label
+                v-for="s in filteredCandidates"
+                :key="s.id"
+                class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 hover:bg-elevated/50"
+              >
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <UCheckbox
+                    :model-value="selectedSiswaIds.includes(s.id)"
+                    @update:model-value="toggleSiswaSelection(s.id, Boolean($event))"
+                  />
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-medium text-default">{{ s.full_name }}</p>
+                    <p class="truncate font-mono text-xs text-muted">{{ s.username ?? s.email }}</p>
+                  </div>
+                </div>
+                <UBadge
+                  v-if="(s.class_names ?? []).length === 0"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                >
+                  Belum punya kelas
+                </UBadge>
+                <span v-else class="truncate text-xs text-muted">
+                  {{ (s.class_names ?? []).join(', ') }}
+                </span>
+              </label>
+            </div>
+            <p v-else class="py-3 text-center text-xs text-muted">
+              {{ unenrolledCandidates.length === 0 ? 'Semua siswa institusi sudah terdaftar di kelas ini.' : 'Tidak ada siswa yang cocok dengan pencarian.' }}
+            </p>
+
+            <div class="flex justify-end">
+              <UButton
+                icon="i-lucide-user-plus"
+                :label="`Tambahkan (${selectedSiswaIds.length} siswa)`"
+                :disabled="!selectedSiswaIds.length"
+                :loading="enrollBusy"
+                @click="onBulkEnroll"
+              />
+            </div>
           </div>
 
           <p class="mt-5 mb-2 text-sm font-medium text-muted">
             Siswa terdaftar ({{ classDetail.students.length }})
           </p>
-          <ul v-if="classDetail.students.length > 0" class="space-y-1">
+          <ul v-if="classDetail.students.length > 0" class="max-h-56 space-y-1 overflow-y-auto">
             <li
               v-for="s in classDetail.students"
               :key="s.id"
@@ -480,7 +756,7 @@ async function exportClassRekap(row: SchoolClass, format: 'xlsx' | 'csv') {
               <div class="flex min-w-0 items-center gap-2">
                 <UIcon name="i-lucide-user" class="size-4 shrink-0 text-muted" />
                 <span class="truncate text-sm text-default">{{ s.full_name }}</span>
-                <span class="truncate text-xs text-muted">{{ s.email }}</span>
+                <span class="truncate font-mono text-xs text-muted">{{ s.username ?? s.email }}</span>
               </div>
               <UButton
                 icon="i-lucide-user-minus"

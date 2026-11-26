@@ -52,42 +52,54 @@ const periodState = computed(() => {
       />
     </div>
 
-    <div v-else-if="tenant" class="dash-panel__body grid gap-5 lg:grid-cols-[1.1fr_1.4fr]">
-      <div class="grid content-start gap-3">
-        <div>
-          <p class="text-lg font-extrabold">{{ tenant.name }}</p>
-          <p class="text-xs dash-muted">Kode: {{ tenant.slug }}</p>
+    <div v-else-if="tenant" class="dash-panel__body space-y-4">
+      <div class="grid gap-5 lg:grid-cols-[1.1fr_1.4fr]">
+        <div class="grid content-start gap-3">
+          <div>
+            <p class="text-lg font-extrabold">{{ tenant.name }}</p>
+            <p class="text-xs dash-muted">Kode: {{ tenant.slug }}</p>
+          </div>
+          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            <div>
+              <dt class="dash-muted text-xs font-bold">Periode aktif</dt>
+              <dd class="font-semibold">
+                <template v-if="tenant.berlaku_sampai">{{ formatDateId(tenant.berlaku_dari) }} - {{ formatDateId(tenant.berlaku_sampai) }}</template>
+                <template v-else>Tanpa batas</template>
+              </dd>
+            </div>
+            <div>
+              <dt class="dash-muted text-xs font-bold">Sisa masa berlaku</dt>
+              <dd><UBadge :color="periodState.color" variant="subtle">{{ periodState.label }}</UBadge></dd>
+            </div>
+            <div>
+              <dt class="dash-muted text-xs font-bold">Kelas aktif</dt>
+              <dd class="text-xl font-extrabold">{{ tenant.active_classes }}</dd>
+            </div>
+          </dl>
+          <div class="flex flex-wrap gap-2">
+            <UButton to="/admin/kelas" size="sm" color="neutral" variant="outline" icon="i-lucide-book-open" label="Kelola Kelas" />
+            <UButton to="/admin/pengaturan" size="sm" color="neutral" variant="outline" icon="i-lucide-sliders-horizontal" label="Pengaturan Instansi" />
+            <UButton to="/admin/audit" size="sm" color="neutral" variant="outline" icon="i-lucide-scroll-text" label="Log Audit" />
+          </div>
         </div>
-        <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-          <div>
-            <dt class="dash-muted text-xs font-bold">Periode aktif</dt>
-            <dd class="font-semibold">
-              <template v-if="tenant.berlaku_sampai">{{ formatDateId(tenant.berlaku_dari) }} - {{ formatDateId(tenant.berlaku_sampai) }}</template>
-              <template v-else>Tanpa batas</template>
-            </dd>
-          </div>
-          <div>
-            <dt class="dash-muted text-xs font-bold">Sisa masa berlaku</dt>
-            <dd><UBadge :color="periodState.color" variant="subtle">{{ periodState.label }}</UBadge></dd>
-          </div>
-          <div>
-            <dt class="dash-muted text-xs font-bold">Kelas aktif</dt>
-            <dd class="text-xl font-extrabold">{{ tenant.active_classes }}</dd>
-          </div>
-        </dl>
-        <div class="flex flex-wrap gap-2">
-          <UButton to="/admin/kelas" size="sm" color="neutral" variant="outline" icon="i-lucide-book-open" label="Kelola Kelas" />
-          <UButton to="/admin/pengaturan" size="sm" color="neutral" variant="outline" icon="i-lucide-sliders-horizontal" label="Pengaturan Instansi" />
-          <UButton to="/admin/audit" size="sm" color="neutral" variant="outline" icon="i-lucide-scroll-text" label="Log Audit" />
+
+        <div class="grid content-start gap-3.5">
+          <p class="text-xs font-extrabold uppercase tracking-wide dash-muted">Pemakaian kuota</p>
+          <DashQuotaMeter label="Guru" :usage="tenant.guru" />
+          <DashQuotaMeter label="Siswa" :usage="tenant.siswa" />
+          <DashQuotaMeter label="Kelas" :usage="tenant.kelas" />
         </div>
       </div>
 
-      <div class="grid content-start gap-3.5">
-        <p class="text-xs font-extrabold uppercase tracking-wide dash-muted">Pemakaian kuota</p>
-        <DashQuotaMeter label="Guru" :usage="tenant.guru" />
-        <DashQuotaMeter label="Siswa" :usage="tenant.siswa" />
-        <DashQuotaMeter label="Kelas" :usage="tenant.kelas" />
-      </div>
+      <UAlert
+        v-if="(tenant.unenrolled_siswa ?? 0) > 0"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        :title="`Ada ${tenant.unenrolled_siswa} siswa belum terdaftar di kelas`"
+        description="Siswa wajib masuk minimal 1 kelas agar dapat membuat BPPU, e-Faktur, dan SPT."
+        :actions="[{ label: 'Kelola Kelas', color: 'warning', variant: 'outline', to: '/admin/kelas' }]"
+      />
     </div>
   </section>
 </template>

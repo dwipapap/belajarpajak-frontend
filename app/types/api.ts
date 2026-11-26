@@ -80,6 +80,7 @@ export interface User {
   tenant_id: number | null
   is_active: boolean
   must_change_password: boolean
+  class_names?: string[]
 }
 
 export interface LearningSettings {
@@ -105,6 +106,9 @@ export interface UserBulkCreate {
   role: Role
   accounts: UserBulkItemInput[]
   tenant_id?: number | null
+  class_id?: number | null
+  default_password?: string | null
+  must_change_password?: boolean | null
 }
 
 export interface UserBulkResultRow {
@@ -158,16 +162,28 @@ export interface SchoolClass {
   archived?: boolean
   guru_id: number
   guru: User | null
+  student_count?: number
 }
 
 export interface ClassCreate {
   name: string
   academic_year: string
   guru_id: number
+  tenant_id?: number | null
+}
+
+export interface ClassUpdate {
+  name?: string
+  academic_year?: string
+  guru_id?: number
 }
 
 export interface EnrollmentCreate {
   siswa_id: number
+}
+
+export interface BulkEnrollmentCreate {
+  siswa_ids: number[]
 }
 
 export interface ClassDetail extends SchoolClass {
@@ -1425,6 +1441,7 @@ export interface TenantOverview {
   siswa: DashQuotaUsage
   kelas: DashQuotaUsage
   active_classes: number
+  unenrolled_siswa?: number
 }
 
 export interface PlatformDashboard {

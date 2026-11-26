@@ -44,6 +44,12 @@ const moduleItems = computed<NavigationMenuItem[]>(() => {
         active: route.path === '/admin'
       },
       {
+        label: 'Kelas',
+        icon: 'i-lucide-book-open',
+        to: '/admin/kelas',
+        active: route.path.includes('/admin/kelas')
+      },
+      {
         label: 'Pengaturan',
         icon: 'i-lucide-sliders-horizontal',
         to: '/admin/pengaturan',

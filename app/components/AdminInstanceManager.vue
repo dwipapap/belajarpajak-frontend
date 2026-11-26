@@ -6,7 +6,7 @@ import { ALL_MODULE_KEYS, FALLBACK_MODULE_CATALOG, MODULE_GROUPS } from '~/utils
  * Superadmin console for the institution lifecycle: create (+ first admin),
  * quotas, WA contact, validity, activate/deactivate, export backup, delete.
  */
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: [], 'view-users': [tenantId: number] }>()
 
 const { apiFetch } = useApi()
 const toast = useToast()
@@ -47,6 +47,7 @@ const typeLabel: Record<string, string> = {
 const createOpen = ref(false)
 
 function openCreate() {
+  slugTouched.value = false
   createOpen.value = true
 }
 
@@ -91,6 +92,20 @@ const form = reactive({
 const unlimitedGuru = ref(true)
 const unlimitedSiswa = ref(true)
 const unlimitedKelas = ref(true)
+const slugTouched = ref(false)
+
+watch(
+  () => form.name,
+  (name) => {
+    if (!slugTouched.value) {
+      form.slug = name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40)
+    }
+  }
+)
 
 function isSlugTaken(slug: string) {
   const needle = slug.trim().toLowerCase()
@@ -106,8 +121,11 @@ function validateCreate() {
   } else if (isSlugTaken(form.slug)) {
     errors.push({ name: 'slug', message: `Kode "${form.slug.trim().toLowerCase()}" sudah dipakai instansi lain — pilih kode yang unik` })
   }
-  if (form.admin_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.admin_email)) {
-    errors.push({ name: 'email', message: 'Email admin tidak valid' })
+  const trimmedEmail = form.admin_email?.trim() ?? ''
+  if (!trimmedEmail) {
+    errors.push({ name: 'admin_email', message: 'Email admin wajib diisi' })
+  } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmedEmail)) {
+    errors.push({ name: 'admin_email', message: 'Email admin tidak valid' })
   }
   if (!form.admin_full_name) errors.push({ name: 'admin_full_name', message: 'Nama admin wajib diisi' })
   if (!unlimitedGuru.value && (form.max_guru === null || form.max_guru < 0)) {
@@ -135,14 +153,14 @@ async function onCreate() {
       max_siswa: unlimitedSiswa.value ? null : form.max_siswa,
       max_kelas: unlimitedKelas.value ? null : form.max_kelas,
       admin: {
-        email: form.admin_email,
+        email: form.admin_email.trim(),
         full_name: form.admin_full_name
       }
     }
     await apiFetch<Tenant>('/api/v1/tenants', { method: 'POST', body: payload })
     toast.add({
       title: 'Instansi dibuat',
-      description: `Admin pertama: ${form.admin_email} — kata sandi awal Password123!, wajib diganti saat login pertama.`,
+      description: `Admin pertama: ${form.admin_email.trim()} — kata sandi awal Password123!, wajib diganti saat login pertama.`,
       color: 'success',
       icon: 'i-lucide-check-circle'
     })
@@ -151,6 +169,7 @@ async function onCreate() {
       name: '', slug: '', type: 'smk', contact_wa: '', masa_berlaku_bulan: 12,
       max_guru: null, max_siswa: null, max_kelas: null, admin_email: '', admin_full_name: ''
     })
+    slugTouched.value = false
     unlimitedGuru.value = true
     unlimitedSiswa.value = true
     unlimitedKelas.value = true
@@ -342,7 +361,6 @@ const editForm = reactive({
   name: '',
   type: 'smk',
   contact_wa: '',
-  masa_berlaku_bulan: null as number | null,
   berlaku_dari: '',
   berlaku_sampai: '',
   max_guru: null as number | null,
@@ -369,6 +387,20 @@ function toggleAllowedModule(key: string, checked: boolean) {
   editAllowedModules.value = ALL_MODULE_KEYS.filter(k => s.has(k))
 }
 
+function isGroupAllAllowed(items: { key: string }[]): boolean {
+  return items.length > 0 && items.every(m => editAllowedModules.value.includes(m.key))
+}
+
+function toggleAllowedGroup(items: { key: string }[]) {
+  const allSelected = isGroupAllAllowed(items)
+  const next = new Set(editAllowedModules.value)
+  for (const m of items) {
+    if (allSelected) next.delete(m.key)
+    else next.add(m.key)
+  }
+  editAllowedModules.value = ALL_MODULE_KEYS.filter(k => next.has(k))
+}
+
 function selectAllAllowedModules() {
   editAllowedModules.value = [...ALL_MODULE_KEYS]
 }
@@ -393,8 +425,6 @@ function openEdit(tenant: Tenant) {
   editForm.name = tenant.name
   editForm.type = tenant.type
   editForm.contact_wa = tenant.contact_wa ?? ''
-  // Preload current values; extension left empty so nothing extends by accident.
-  editForm.masa_berlaku_bulan = null
   editForm.berlaku_dari = toDateInput(tenant.berlaku_dari)
   editForm.berlaku_sampai = toDateInput(tenant.berlaku_sampai)
   editDatesTouched.value = false
@@ -469,17 +499,6 @@ function extensionBase(sampai: string | null | undefined): Date {
   return endDay.getTime() >= today.getTime() ? endDay : today
 }
 
-const editBaseDate = computed(() => {
-  return extensionBase(editTarget.value?.berlaku_sampai ?? null)
-})
-
-const editExpiryPreview = computed(() => {
-  const t = editTarget.value
-  if (!t || !editForm.masa_berlaku_bulan || editForm.masa_berlaku_bulan <= 0) return null
-  // Preview client saja; backend yang final: max(berlaku_sampai, hari_ini) + N bulan.
-  return addMonths(editBaseDate.value, editForm.masa_berlaku_bulan)
-})
-
 // Preview live dari kalender: "Periode A → B (N bulan, sisa X hari)".
 const editPeriodPreview = computed(() => {
   if (!editForm.berlaku_dari && !editForm.berlaku_sampai) return null
@@ -536,11 +555,8 @@ async function onSaveEdit() {
     if (editForm.name.trim() !== target.name) body.name = editForm.name.trim()
     if (editForm.type !== target.type) body.type = editForm.type as TenantUpdate['type']
     if (datesChanged) {
-      // Tanggal eksplisit menang atas stepper bulan (kontrak backend).
       if (dari) body.berlaku_dari = dari
       if (sampai) body.berlaku_sampai = sampai
-    } else if (editForm.masa_berlaku_bulan && editForm.masa_berlaku_bulan > 0) {
-      body.masa_berlaku_bulan = editForm.masa_berlaku_bulan
     }
     await apiFetch(`/api/v1/tenants/${target.id}`, { method: 'PATCH', body })
     toast.add({ title: 'Pengaturan instansi tersimpan', color: 'success', icon: 'i-lucide-check-circle' })
@@ -665,7 +681,17 @@ function formatDate(iso: string | null) {
             <DashQuotaMeter label="Guru" :usage="usageOf(tenant.id)!.guru" />
             <DashQuotaMeter label="Siswa" :usage="usageOf(tenant.id)!.siswa" />
             <DashQuotaMeter label="Kelas" :usage="usageOf(tenant.id)!.kelas" />
-            <p class="text-xs dash-muted">{{ usageOf(tenant.id)!.active_classes }} kelas aktif</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="text-xs dash-muted">{{ usageOf(tenant.id)!.active_classes }} kelas aktif</p>
+              <UBadge
+                v-if="(usageOf(tenant.id)?.unenrolled_siswa ?? 0) > 0"
+                color="warning"
+                variant="subtle"
+                size="xs"
+              >
+                {{ usageOf(tenant.id)!.unenrolled_siswa }} siswa belum punya kelas
+              </UBadge>
+            </div>
           </template>
           <p v-else class="text-xs dash-muted">Pemakaian kuota belum tersedia.</p>
           <p class="text-xs dash-muted">WA: {{ tenant.contact_wa || '-' }}</p>
@@ -676,6 +702,8 @@ function formatDate(iso: string | null) {
         <div class="flex flex-wrap gap-1 border-t border-default p-3">
           <UButton icon="i-lucide-eye" size="xs" color="neutral" variant="soft" label="Detail" @click="openDetail(tenant)" />
           <UButton icon="i-lucide-settings-2" size="xs" label="Atur" @click="openEdit(tenant)" />
+          <UButton icon="i-lucide-users" size="xs" color="neutral" variant="soft" label="Pengguna" @click="emit('view-users', tenant.id)" />
+          <UButton icon="i-lucide-book-open" size="xs" color="neutral" variant="soft" label="Kelas" :to="`/admin/kelas?tenant_id=${tenant.id}`" />
           <UButton icon="i-lucide-sliders-horizontal" size="xs" color="neutral" variant="soft" label="Modul" :to="`/admin/pengaturan?tenant_id=${tenant.id}`" />
           <UButton
             icon="i-lucide-power"
@@ -700,7 +728,7 @@ function formatDate(iso: string | null) {
           </UFormField>
           <div class="grid grid-cols-2 gap-3">
             <UFormField name="slug" label="Kode Instansi (slug)" required help="Huruf kecil, angka, tanda minus. Harus unik.">
-              <UInput v-model="form.slug" class="w-full" placeholder="smk-contoh" />
+              <UInput v-model="form.slug" class="w-full" placeholder="smk-contoh" @input="slugTouched = true" />
             </UFormField>
             <UFormField name="type" label="Tipe" required>
               <USelect v-model="form.type" :items="typeOptions" class="w-full" />
@@ -891,7 +919,7 @@ function formatDate(iso: string | null) {
             </UFormField>
           </div>
           <p v-if="editPeriodPreview" class="text-xs text-muted">{{ editPeriodPreview }}</p>
-          <UFormField label="Atau tambah cepat (jalan pintas)" help="Menggeser tanggal Berakhir dari max(berakhir saat ini, hari ini).">
+          <UFormField label="Tambah cepat (jalan pintas)" help="Menggeser tanggal Berakhir dari max(berakhir saat ini, hari ini).">
             <div class="flex flex-wrap gap-1">
               <UButton size="xs" color="neutral" variant="soft" label="+1 bulan" @click="onQuickAddMonths(1)" />
               <UButton size="xs" color="neutral" variant="soft" label="+3 bulan" @click="onQuickAddMonths(3)" />
@@ -899,14 +927,6 @@ function formatDate(iso: string | null) {
               <UButton size="xs" color="neutral" variant="soft" label="+12 bulan" @click="onQuickAddMonths(12)" />
             </div>
           </UFormField>
-          <UFormField label="Tambah masa berlaku (bulan, dihitung dari akhir masa aktif)" help="Jalan pintas lama: dihitung dari tanggal berakhir aktif (atau hari ini bila sudah habis). Kosongkan bila tidak ingin memperpanjang. Diabaikan bila kalender di atas diubah — tanggal eksplisit yang dikirim. Hasil akhir mengikuti backend.">
-            <UInputNumber v-model="editForm.masa_berlaku_bulan" :min="1" :max="120" placeholder="Tidak diperpanjang" class="w-full" />
-          </UFormField>
-          <p class="text-xs text-muted">
-            Berlaku s.d. {{ formatDate(editTarget?.berlaku_sampai ?? null) }}
-            <template v-if="editExpiryPreview"> → menjadi {{ formatDate(editExpiryPreview.toISOString()) }}</template>
-            <template v-else> → tidak berubah</template>
-          </p>
           <div class="grid grid-cols-3 gap-3">
             <div>
               <UFormField label="Maks Guru">
@@ -937,7 +957,16 @@ function formatDate(iso: string | null) {
               <UButton size="xs" color="neutral" variant="soft" label="Pilih Semua" @click="selectAllAllowedModules" />
             </div>
             <div v-for="grp in catalogByGroup" :key="grp.group" class="space-y-1 pt-1">
-              <p class="text-xs font-bold text-highlighted">{{ grp.group }}</p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-bold text-highlighted">{{ grp.group }}</p>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :label="isGroupAllAllowed(grp.items) ? 'Kosongkan grup' : 'Pilih grup'"
+                  @click="toggleAllowedGroup(grp.items)"
+                />
+              </div>
               <div class="grid gap-1.5 sm:grid-cols-2">
                 <UCheckbox
                   v-for="mod in grp.items"

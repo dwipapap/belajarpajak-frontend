@@ -116,7 +116,23 @@ async function fetchPengaturan() {
   }
 }
 
-watch(selectedTenantId, async (newId) => {
+let skipNextTenantWatch = false
+
+watch(selectedTenantId, async (newId, oldId) => {
+  if (skipNextTenantWatch) {
+    skipNextTenantWatch = false
+    return
+  }
+  if (isSuperadmin.value && oldId !== undefined && newId !== oldId) {
+    if (isDirty.value || isPaketDirty.value) {
+      const ok = window.confirm('Ada perubahan pengaturan yang belum disimpan. Yakin ingin pindah instansi?')
+      if (!ok) {
+        skipNextTenantWatch = true
+        selectedTenantId.value = oldId
+        return
+      }
+    }
+  }
   if (isSuperadmin.value && newId) {
     router.replace({ query: { ...route.query, tenant_id: String(newId) } })
     await fetchPengaturan()
@@ -195,11 +211,50 @@ function selectAllPackageModules() {
   draftAllowed.value = [...ALL_MODULE_KEYS]
 }
 
+function isPackageGroupAllSelected(items: ModuleCatalogItem[]): boolean {
+  return items.length > 0 && items.every(m => draftAllowed.value.includes(m.key))
+}
+
+function togglePackageGroup(items: ModuleCatalogItem[]) {
+  const allSelected = isPackageGroupAllSelected(items)
+  const nextAllowed = new Set(draftAllowed.value)
+  for (const m of items) {
+    if (allSelected) nextAllowed.delete(m.key)
+    else nextAllowed.add(m.key)
+  }
+  draftAllowed.value = ALL_MODULE_KEYS.filter(k => nextAllowed.has(k))
+  if (allSelected) {
+    const removed = new Set(items.map(m => m.key))
+    draftEnabled.value = draftEnabled.value.filter(k => !removed.has(k))
+  }
+}
+
 function enableAllAllowedModules() {
   const allowed = isSuperadmin.value
     ? draftAllowed.value
     : (data.value?.allowed_modules ?? [...ALL_MODULE_KEYS])
   draftEnabled.value = ALL_MODULE_KEYS.filter(k => allowed.includes(k))
+}
+
+function allowedItemsInGroup(items: ModuleCatalogItem[]): ModuleCatalogItem[] {
+  return items.filter(m => isAllowedInPackage(m.key))
+}
+
+function isModuleGroupAllEnabled(items: ModuleCatalogItem[]): boolean {
+  const allowed = allowedItemsInGroup(items)
+  return allowed.length > 0 && allowed.every(m => isModuleChecked(m.key))
+}
+
+function toggleModuleGroup(items: ModuleCatalogItem[]) {
+  const allowed = allowedItemsInGroup(items)
+  if (allowed.length === 0) return
+  const allEnabled = isModuleGroupAllEnabled(items)
+  const next = new Set(draftEnabled.value)
+  for (const m of allowed) {
+    if (allEnabled) next.delete(m.key)
+    else next.add(m.key)
+  }
+  draftEnabled.value = ALL_MODULE_KEYS.filter(k => next.has(k))
 }
 
 function dependencyWarning(mod: ModuleCatalogItem): string | null {
@@ -488,7 +543,16 @@ function onResetChanges() {
         </div>
         <div class="dash-panel__body space-y-4">
           <div v-for="grp in groupedCatalog" :key="`pkg-${grp.group}`" class="space-y-2">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-muted">{{ grp.group }}</h3>
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-muted">{{ grp.group }}</h3>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :label="isPackageGroupAllSelected(grp.items) ? 'Kosongkan grup' : 'Pilih grup'"
+                @click="togglePackageGroup(grp.items)"
+              />
+            </div>
             <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <label
                 v-for="mod in grp.items"
@@ -549,6 +613,14 @@ function onResetChanges() {
           <div v-for="grp in groupedCatalog" :key="grp.group" class="space-y-2.5">
             <div class="flex items-center justify-between border-b border-default pb-1.5">
               <h3 class="text-sm font-extrabold text-highlighted">{{ grp.group }}</h3>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :disabled="allowedItemsInGroup(grp.items).length === 0"
+                :label="isModuleGroupAllEnabled(grp.items) ? 'Nonaktifkan grup' : 'Aktifkan grup'"
+                @click="toggleModuleGroup(grp.items)"
+              />
             </div>
 
             <div class="grid gap-3 md:grid-cols-2">
