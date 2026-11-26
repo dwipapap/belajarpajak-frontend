@@ -183,6 +183,14 @@ function docStatusColor(module: string, status: string) {
       </div>
       <div class="dash-head__actions" aria-label="Aksi cepat">
         <UButton
+          icon="i-lucide-refresh-cw"
+          label="Segarkan"
+          color="neutral"
+          variant="outline"
+          :loading="dashStatus === 'pending'"
+          @click="refreshDash()"
+        />
+        <UButton
           v-for="a in quickActions"
           :key="a.to"
           :to="a.to"

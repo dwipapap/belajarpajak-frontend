@@ -121,7 +121,7 @@ async function onSubmit() {
     </section>
 
     <footer class="app-login__footer">
-      2026 Projek Klien, Testing Build
+      © 2026 Sistem Pembelajaran Pajak Online
     </footer>
   </main>
 </template>

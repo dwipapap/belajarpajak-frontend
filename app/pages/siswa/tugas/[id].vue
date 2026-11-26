@@ -40,6 +40,13 @@ const submitError = ref<string | null>(null)
 
 const mySub = computed<SubmissionRead | null>(() => detail.value?.my_submission ?? null)
 
+const createDocUrl = computed(() => {
+  if (!detail.value) return '/siswa'
+  const base = siswaCreateDocPath(detail.value.doc_type)
+  const sep = base.includes('?') ? '&' : '?'
+  return `${base}${sep}from_tugas=${detail.value.id}`
+})
+
 watch(
   [mySub, candidates],
   ([sub, list]) => {
@@ -169,14 +176,25 @@ async function onSubmitDoc() {
           </p>
         </div>
 
-        <UButton
-          :to="siswaCreateDocPath(detail.doc_type)"
-          icon="i-lucide-plus-circle"
-          :label="`Buat ${docTypeLabel(detail.doc_type)}`"
-          color="primary"
-          variant="soft"
-          size="sm"
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            :to="createDocUrl"
+            icon="i-lucide-plus-circle"
+            :label="`Buat ${docTypeLabel(detail.doc_type)}`"
+            color="primary"
+            variant="soft"
+            size="sm"
+          />
+          <UButton
+            :to="createDocUrl"
+            target="_blank"
+            icon="i-lucide-external-link"
+            label="Buka di Tab Baru"
+            color="neutral"
+            variant="outline"
+            size="sm"
+          />
+        </div>
       </div>
 
       <!-- Main Grid: Instructions + Submission Status -->
@@ -275,14 +293,24 @@ async function onSubmitDoc() {
                 <p class="mt-1 text-xs text-muted">
                   Buat dan terbitkan dokumen terlebih dahulu sesuai soal studi kasus di atas, lalu kembali ke halaman ini untuk mengumpulkannya.
                 </p>
-                <UButton
-                  :to="siswaCreateDocPath(detail.doc_type)"
-                  icon="i-lucide-plus"
-                  :label="`Buat ${docTypeLabel(detail.doc_type)} Sekarang`"
-                  color="primary"
-                  size="xs"
-                  class="mt-3"
-                />
+                <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <UButton
+                    :to="createDocUrl"
+                    icon="i-lucide-plus"
+                    :label="`Buat ${docTypeLabel(detail.doc_type)} Sekarang`"
+                    color="primary"
+                    size="xs"
+                  />
+                  <UButton
+                    :to="createDocUrl"
+                    target="_blank"
+                    icon="i-lucide-external-link"
+                    label="Buka di Tab Baru"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                  />
+                </div>
               </div>
 
               <div v-else-if="!isSubmissionLocked" class="space-y-2">

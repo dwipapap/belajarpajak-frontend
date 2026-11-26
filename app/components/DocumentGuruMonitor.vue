@@ -10,6 +10,9 @@ import type { Bp21Status, Bp21Summary, Bp26SptFlag, Paginated, SchoolClass, TaxI
  */
 interface DocumentRow {
   id: number
+  siswa_id?: number
+  user_id?: number
+  siswa_name?: string | null
   tax_month: number
   tax_year: number
   status: Bp21Status
@@ -99,13 +102,32 @@ function originText(value: unknown) {
     : '-'
 }
 
+function siswaDisplay(row: DocumentRow): string {
+  if (row.siswa_name) return row.siswa_name
+  if (row.user_id !== undefined && row.user_id !== null) return `User #${row.user_id}`
+  return '—'
+}
+
 const { apiFetch } = useApi()
 const toast = useToast()
 
 const activeStatus = ref<Bp21Status | 'all'>('all')
 const selectedClassId = ref<number | undefined>(undefined)
+const searchInput = ref('')
+const searchQuery = ref('')
 const page = ref(1)
 const pageSize = 10
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchInput, (val) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchQuery.value = val.trim()
+  }, 300)
+})
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+})
 
 const statusOptions: { label: string, value: Bp21Status | 'all' }[] = [
   { label: 'Semua Status', value: 'all' },
@@ -141,17 +163,19 @@ const { data: slipList, status: listStatus, refresh: refreshList } = useAsyncDat
     })
     if (activeStatus.value !== 'all') query.set('status', activeStatus.value)
     if (selectedClassId.value !== undefined) query.set('class_id', String(selectedClassId.value))
+    if (searchQuery.value) query.set('q', searchQuery.value)
     return apiFetch<Paginated<DocumentRow>>(`${apiBase.value}?${query.toString()}`)
   },
-  { watch: [activeStatus, selectedClassId, page] }
+  { watch: [activeStatus, selectedClassId, searchQuery, page] }
 )
 
-watch([activeStatus, selectedClassId], () => {
+watch([activeStatus, selectedClassId, searchQuery], () => {
   page.value = 1
 })
 
 const columns = computed<TableColumn<DocumentRow>[]>(() => [
   { accessorKey: 'tax_month', header: 'Masa Pajak' },
+  { accessorKey: 'siswa_name', header: 'Siswa' },
   { id: 'number', header: props.numberHeader },
   { accessorKey: 'status', header: 'Status' },
   ...(props.sptFlag ? [{ accessorKey: 'spt_flag', header: 'Flag SPT' } as const] : []),
@@ -249,6 +273,26 @@ async function invalidateSlip(slip: DocumentRow) {
 
 async function refreshAll() {
   await Promise.all([refreshList(), refreshSummary()])
+}
+
+const pdfBusyId = ref<number | null>(null)
+
+async function openPdf(slip: DocumentRow) {
+  pdfBusyId.value = slip.id
+  try {
+    const blob = await apiFetch<Blob>(`${apiBase.value}/${slip.id}/pdf`, { responseType: 'blob' } as never)
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank')
+  } catch (error) {
+    toast.add({
+      title: 'Gagal membuka PDF',
+      description: apiErrorMessage(error),
+      color: 'error',
+      icon: 'i-lucide-circle-alert'
+    })
+  } finally {
+    pdfBusyId.value = null
+  }
 }
 
 // --- SPT flag (issued-only; server enforces 409 for other statuses) -------------
@@ -353,6 +397,12 @@ async function saveFlag() {
             <p>Dokumen siswa dari kelas yang Anda ajar.</p>
           </div>
           <div class="guru-bupot__filters">
+            <UInput
+              v-model="searchInput"
+              icon="i-lucide-search"
+              placeholder="Cari siswa, nomor, atau nama..."
+              class="w-60"
+            />
             <USelect v-model="selectedClassId" :items="classOptions" class="w-64" />
             <USelect v-model="activeStatus" :items="statusOptions" class="w-44" />
           </div>
@@ -368,6 +418,10 @@ async function saveFlag() {
         >
           <template #tax_month-cell="{ row }">
             <span class="font-medium">{{ formatPeriod(row.original) }}</span>
+          </template>
+
+          <template #siswa_name-cell="{ row }">
+            <span class="font-medium">{{ siswaDisplay(row.original) }}</span>
           </template>
 
           <template #number-cell="{ row }">
@@ -417,6 +471,17 @@ async function saveFlag() {
 
           <template #actions-cell="{ row }">
             <div class="flex justify-end gap-1">
+              <UTooltip v-if="row.original.status === 'issued'" text="Buka PDF dokumen terbit">
+                <UButton
+                  icon="i-lucide-file-text"
+                  label="PDF"
+                  color="neutral"
+                  variant="soft"
+                  size="xs"
+                  :loading="pdfBusyId === row.original.id"
+                  @click="openPdf(row.original)"
+                />
+              </UTooltip>
               <UTooltip text="Beri nilai dan umpan balik untuk dokumen ini">
                 <UButton
                   icon="i-lucide-clipboard-check"
@@ -475,6 +540,10 @@ async function saveFlag() {
       <template #body>
         <div v-if="selectedSlip" class="space-y-4">
           <div class="guru-bupot__detail">
+            <div style="grid-column: 1 / -1">
+              <span>Siswa</span>
+              <strong>{{ siswaDisplay(selectedSlip) }}</strong>
+            </div>
             <div>
               <span>Nama</span>
               <strong>{{ text(selectedSlip, fields.name) }}</strong>

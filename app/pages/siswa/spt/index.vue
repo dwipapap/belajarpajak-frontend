@@ -62,8 +62,7 @@ const typeFilterOptions = [
   { label: 'Semua Jenis', value: undefined as TaxReturnType | undefined },
   { label: 'SPT Masa PPN', value: 'ppn' as TaxReturnType | undefined },
   { label: 'SPT Masa PPh Unifikasi', value: 'pph_unifikasi' as TaxReturnType | undefined },
-  { label: 'SPT Masa PPh 21/26', value: 'pph_21_26' as TaxReturnType | undefined },
-  { label: 'SPT Masa PPh 21/26 (SIM-TER)', value: 'pph21_26' as TaxReturnType | undefined }
+  { label: 'SPT Masa PPh 21/26', value: 'pph_21_26' as TaxReturnType | undefined }
 ]
 
 const columns: TableColumn<TaxReturnRead>[] = [
@@ -113,6 +112,7 @@ async function downloadSptPdf(row: TaxReturnRead) {
 }
 
 async function deleteDraft(row: TaxReturnRead) {
+  if (!window.confirm('Hapus konsep SPT ini? Tindakan ini tidak dapat dibatalkan.')) return
   try {
     await apiFetch(`/api/v1/spt/${row.id}`, { method: 'DELETE' })
     toast.add({ title: 'Konsep SPT dihapus', color: 'success', icon: 'i-lucide-trash-2' })
@@ -123,6 +123,7 @@ async function deleteDraft(row: TaxReturnRead) {
 }
 
 async function batalSpt(row: TaxReturnRead) {
+  if (!window.confirm('Batalkan SPT ini dan kembalikan ke konsep? Kode billing terkait akan dibatalkan.')) return
   try {
     await apiFetch(`/api/v1/spt/${row.id}/batal`, { method: 'POST' })
     toast.add({ title: 'SPT dibatalkan ke konsep', color: 'success', icon: 'i-lucide-undo-2' })
@@ -144,7 +145,7 @@ async function batalSpt(row: TaxReturnRead) {
     <div class="bupot-shell">
       <aside class="bupot-side">
         <div class="bupot-side__identity">
-          <strong>{{ auth.user.value?.tenant_id ?? '0000000000000000' }}</strong>
+          <strong>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</strong>
           <span>{{ auth.user.value?.full_name }}</span>
         </div>
         <div class="bupot-side__title">SPT Masa</div>

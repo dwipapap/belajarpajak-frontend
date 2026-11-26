@@ -261,7 +261,7 @@ function closeImport() {
     <div class="bupot-shell">
       <aside class="bupot-side">
         <div class="bupot-side__identity">
-          <strong>{{ auth.user.value?.tenant_id ?? '0000000000000000' }}</strong>
+          <strong>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</strong>
           <span>{{ auth.user.value?.full_name }}</span>
         </div>
         <div class="bupot-side__title">
@@ -419,6 +419,15 @@ function closeImport() {
             </template>
             <template #actions-cell="{ row }">
               <div class="flex justify-end gap-1">
+                <UButton
+                  v-if="row.original.status === 'draft'"
+                  :to="`/siswa/bp21/create?edit=${row.original.id}`"
+                  icon="i-lucide-pencil"
+                  label="Ubah"
+                  size="xs"
+                  color="neutral"
+                  variant="soft"
+                />
                 <UButton
                   v-if="row.original.status === 'draft'"
                   icon="i-lucide-send"

@@ -15,6 +15,13 @@ definePageMeta({ middleware: 'role', roles: ['siswa'] })
 const auth = useAuth()
 const { apiFetch } = useApi()
 const toast = useToast()
+const route = useRoute()
+
+const fromTugasId = computed(() => {
+  const q = route.query.from_tugas
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? String(val) : null
+})
 
 const now = new Date()
 const page = ref(1)
@@ -285,6 +292,16 @@ const canActOnSelection = computed(() => selectedIds.value.size > 0)
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
       <strong>Pajak Masukan</strong>
     </div>
+
+    <UAlert
+      v-if="fromTugasId"
+      color="primary"
+      variant="subtle"
+      icon="i-lucide-clipboard-check"
+      title="Anda sedang mengerjakan tugas kelas."
+      :actions="[{ label: 'Kembali ke Tugas untuk Mengumpulkan', to: `/siswa/tugas/${fromTugasId}`, icon: 'i-lucide-arrow-left', color: 'primary', variant: 'soft' }]"
+      class="mb-3"
+    />
 
     <div class="bupot-shell">
       <section class="bupot-main">

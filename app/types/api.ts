@@ -220,6 +220,7 @@ export interface Bp21Read {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
   status: Bp21Status
   withholding_number: string | null
@@ -383,6 +384,7 @@ export interface Bp26Read {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
   status: Bp26Status
   withholding_number: string | null
@@ -487,6 +489,7 @@ export interface BppuRead {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
   status: BppuStatus
   withholding_number: string | null
@@ -743,6 +746,7 @@ export interface TaxInvoiceRead {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
 
   status: TaxInvoiceStatus
@@ -885,6 +889,7 @@ export interface TaxInputRead {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
   status: TaxInvoiceStatus
   status_faktur: StatusFaktur
@@ -997,6 +1002,7 @@ export interface TaxReturnRead {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
 
   return_type: TaxReturnType
@@ -1288,6 +1294,7 @@ export interface TaxReturRead {
   tenant_id: number
   class_id: number | null
   siswa_id: number
+  siswa_name?: string | null
   created_by_id: number
   input_invoice_id: number
   status: TaxInvoiceStatus
@@ -1562,6 +1569,10 @@ export interface AssignmentUpdate {
 export interface SubmissionGradeRequest {
   final_score: number
   teacher_feedback?: string | null
+}
+
+export interface ApproveAutoScoresResult {
+  approved: number
 }
 
 // ---- Pengaturan Instansi ----------------------------------------------------

@@ -6,9 +6,25 @@ import type { BpnrCreate, BpnrRead, BpnrTaxNature, SchoolClass } from '~/types/a
 definePageMeta({ middleware: 'role', roles: ['siswa'] })
 
 const auth = useAuth()
+const route = useRoute()
 const { apiFetch } = useApi()
 const toast = useToast()
 const { signOpen, signing, openSign, confirmSign } = useBupotSubmitSign('bpnr', 'BPNR')
+
+const fromTugasId = computed(() => {
+  const q = route.query.from_tugas
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? String(val) : null
+})
+
+const editId = computed(() => {
+  const q = route.query.edit
+  const raw = Array.isArray(q) ? q[0] : q
+  const n = Number(raw)
+  return raw && Number.isFinite(n) && n > 0 ? n : undefined
+})
+const isEdit = computed(() => editId.value !== undefined)
+const loadError = ref<string | null>(null)
 
 const facilityChoiceOptions = bupotFacilityChoicesNonResident
 
@@ -60,6 +76,51 @@ const formState = reactive({
   sp2d_number: '',
   document_nitku: ''
 })
+
+if (editId.value !== undefined) {
+  const { data: existing, error: existingError } = await useAsyncData(
+    `siswa-bpnr-edit-${editId.value}`,
+    () => apiFetch<BpnrRead>(`/api/v1/bpnr/${editId.value}`)
+  )
+  if (existingError.value) {
+    loadError.value = apiErrorMessage(existingError.value, 'Gagal memuat konsep BPNR.')
+  } else if (existing.value) {
+    if (existing.value.status !== 'draft') {
+      loadError.value = 'Hanya konsep BPNR (Belum Terbit) yang dapat diubah.'
+    } else {
+      Object.assign(formState, {
+        class_id: existing.value.class_id ?? undefined,
+        tax_month: existing.value.tax_month,
+        tax_year: existing.value.tax_year,
+        facility_choice: existing.value.tax_facility,
+        recipient_identity_number: existing.value.recipient_identity_number ?? '',
+        recipient_name: existing.value.recipient_name ?? '',
+        recipient_address: existing.value.recipient_address ?? '',
+        recipient_country: existing.value.recipient_country ?? '',
+        recipient_birth_date: existing.value.recipient_birth_date ?? '',
+        recipient_birth_place: existing.value.recipient_birth_place ?? '',
+        recipient_passport_number: existing.value.recipient_passport_number ?? '',
+        recipient_kitas_number: existing.value.recipient_kitas_number ?? '',
+        tax_type: existing.value.tax_type ?? '',
+        tax_object_code: existing.value.tax_object_code,
+        tax_object_name: existing.value.tax_object_name ?? '',
+        tax_nature: existing.value.tax_nature,
+        gross_income: existing.value.gross_income,
+        dpp_percent: existing.value.dpp_percent,
+        rate_percent: existing.value.rate_percent,
+        kap_kjs: existing.value.kap_kjs ?? '',
+        nomor_skd: existing.value.nomor_skd ?? '',
+        document_type: existing.value.document_type ?? 'Bukti Pembayaran',
+        document_number: existing.value.document_number ?? '',
+        document_date: existing.value.document_date ?? new Date().toISOString().slice(0, 10),
+        payment_method: existing.value.payment_method ?? '',
+        sp2d_number: existing.value.sp2d_number ?? '',
+        document_nitku: existing.value.document_nitku ?? ''
+      })
+    }
+  }
+}
+
 const { showClassField } = useAutoClass(formState, classOptions)
 const { masaPajak, masaPajakItems } = useMasaPajak(formState)
 
@@ -124,20 +185,26 @@ function buildPayload(): BpnrCreate {
 }
 
 async function onSubmit() {
+  if (loadError.value) return
   saving.value = true
   submitError.value = null
   try {
-    const created = await apiFetch<BpnrRead>('/api/v1/bpnr', {
-      method: 'POST',
-      body: buildPayload()
-    })
+    const saved = isEdit.value
+      ? await apiFetch<BpnrRead>(`/api/v1/bpnr/${editId.value}`, {
+          method: 'PATCH',
+          body: buildPayload()
+        })
+      : await apiFetch<BpnrRead>('/api/v1/bpnr', {
+          method: 'POST',
+          body: buildPayload()
+        })
 
     if (submitIntent.value === 'issue') {
-      openSign(created.id)
+      openSign(saved.id)
       return
     }
     toast.add({
-      title: 'Konsep BPNR disimpan',
+      title: isEdit.value ? 'Perubahan konsep BPNR disimpan' : 'Konsep BPNR disimpan',
       description: 'Dokumen masuk ke tab Belum Terbit.',
       color: 'success',
       icon: 'i-lucide-save'
@@ -161,14 +228,24 @@ async function onSubmit() {
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
       <NuxtLink to="/siswa/bpnr">eBupot</NuxtLink>
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
-      <strong>BPNR - Bukti Potong Non-Residen</strong>
+      <strong>{{ isEdit ? 'Edit Konsep BPNR - Bukti Potong Non-Residen' : 'BPNR - Bukti Potong Non-Residen' }}</strong>
     </div>
+
+    <UAlert
+      v-if="fromTugasId"
+      color="primary"
+      variant="subtle"
+      icon="i-lucide-clipboard-check"
+      title="Anda sedang mengerjakan tugas kelas."
+      :actions="[{ label: 'Kembali ke Tugas untuk Mengumpulkan', to: `/siswa/tugas/${fromTugasId}`, icon: 'i-lucide-arrow-left', color: 'primary', variant: 'soft' }]"
+      class="mb-3"
+    />
 
     <UForm :state="formState" :validate="validateBpnrCreate" class="bupot-form" @submit="onSubmit">
       <div class="bupot-form__header">
         <div>
-          <p>{{ auth.user.value?.tenant_id ?? '1471110802000001' }}</p>
-          <h1>EBUPOT BPNR</h1>
+          <p>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</p>
+          <h1>{{ isEdit ? 'Edit Konsep EBUPOT BPNR' : 'EBUPOT BPNR' }}</h1>
         </div>
         <div class="bupot-form__actions">
           <UButton
@@ -176,6 +253,7 @@ async function onSubmit() {
             icon="i-lucide-send"
             label="Submit"
             class="bupot-primary-button"
+            :disabled="Boolean(loadError)"
             :loading="saving && submitIntent === 'issue'"
             @click="submitIntent = 'issue';"
           />
@@ -184,6 +262,7 @@ async function onSubmit() {
             icon="i-lucide-save"
             label="Simpan Konsep"
             color="neutral"
+            :disabled="Boolean(loadError)"
             :loading="saving && submitIntent === 'draft'"
             @click="submitIntent = 'draft';"
           />
@@ -191,6 +270,13 @@ async function onSubmit() {
         </div>
       </div>
 
+      <UAlert
+        v-if="loadError"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :title="loadError"
+      />
       <UAlert
         v-if="submitError"
         color="error"

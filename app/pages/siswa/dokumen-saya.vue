@@ -99,7 +99,7 @@ async function download(row: DokumenSayaRow) {
     <div class="bupot-shell">
       <aside class="bupot-side">
         <div class="bupot-side__identity">
-          <strong>{{ auth.user.value?.tenant_id ?? '0000000000000000' }}</strong>
+          <strong>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</strong>
           <span>{{ auth.user.value?.full_name }}</span>
         </div>
         <div class="bupot-side__title">Dokumen Saya</div>

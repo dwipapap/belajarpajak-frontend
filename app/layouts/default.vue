@@ -4,6 +4,7 @@ import { EBUPOT_KEYS, EFAKTUR_KEYS, SPT_KEYS, isAnyModuleEnabled, isModuleEnable
 
 const auth = useAuth()
 const route = useRoute()
+const router = useRouter()
 
 const homePath = computed(() => roleHome(auth.user.value?.role))
 
@@ -281,6 +282,11 @@ const userMenuItems = computed(() => [
   ],
   [
     {
+      label: 'Ganti Kata Sandi',
+      icon: 'i-lucide-key-round',
+      to: '/ganti-password'
+    },
+    {
       label: 'Panduan Penggunaan',
       icon: 'i-lucide-book-open',
       to: '/panduan.html',
@@ -294,6 +300,161 @@ const userMenuItems = computed(() => [
     }
   ]
 ])
+
+interface SearchableCommand {
+  label: string
+  group?: string
+  icon?: string
+  to: string
+  external?: boolean
+}
+
+function collectCommands(items: NavigationMenuItem[], parentGroup?: string): SearchableCommand[] {
+  const result: SearchableCommand[] = []
+  for (const item of items) {
+    if (item.disabled) continue
+    if (typeof item.to === 'string' && item.to) {
+      result.push({
+        label: item.label ?? '',
+        group: parentGroup,
+        icon: typeof item.icon === 'string' ? item.icon : undefined,
+        to: item.to
+      })
+    }
+    if (Array.isArray(item.children) && item.children.length > 0) {
+      result.push(...collectCommands(item.children, item.label || parentGroup))
+    }
+  }
+  return result
+}
+
+const searchableCommands = computed<SearchableCommand[]>(() => [
+  ...collectCommands(moduleItems.value),
+  {
+    label: 'Ganti Kata Sandi',
+    group: 'Akun',
+    icon: 'i-lucide-key-round',
+    to: '/ganti-password'
+  },
+  {
+    label: 'Panduan Penggunaan',
+    group: 'Akun',
+    icon: 'i-lucide-book-open',
+    to: '/panduan.html',
+    external: true
+  }
+])
+
+const commandPaletteOpen = ref(false)
+const commandQuery = ref('')
+const activeCommandIndex = ref(0)
+const commandInputWrapperRef = ref<HTMLElement | null>(null)
+const commandListRef = ref<HTMLElement | null>(null)
+
+const filteredCommands = computed(() => {
+  const q = commandQuery.value.trim().toLowerCase()
+  if (!q) return searchableCommands.value
+  return searchableCommands.value.filter(cmd =>
+    cmd.label.toLowerCase().includes(q)
+    || (cmd.group && cmd.group.toLowerCase().includes(q))
+  )
+})
+
+watch(filteredCommands, () => {
+  activeCommandIndex.value = 0
+})
+
+watch(commandPaletteOpen, async (isOpen) => {
+  if (!isOpen) return
+  await nextTick()
+  requestAnimationFrame(() => {
+    commandInputWrapperRef.value?.querySelector('input')?.focus()
+  })
+})
+
+function openCommandPalette(initialQuery = '') {
+  commandQuery.value = initialQuery
+  activeCommandIndex.value = 0
+  commandPaletteOpen.value = true
+}
+
+function onTriggerKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    openCommandPalette()
+    return
+  }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault()
+    openCommandPalette(e.key)
+  }
+}
+
+async function executeCommand(cmd: SearchableCommand) {
+  commandPaletteOpen.value = false
+  if (cmd.external) {
+    window.open(cmd.to, '_blank', 'noopener')
+    return
+  }
+  await navigateTo(cmd.to)
+}
+
+function scrollActiveCommandIntoView() {
+  nextTick(() => {
+    commandListRef.value?.querySelector(`[data-cmd-idx="${activeCommandIndex.value}"]`)?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function onPaletteKeydown(e: KeyboardEvent) {
+  const list = filteredCommands.value
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    if (list.length > 0) {
+      activeCommandIndex.value = (activeCommandIndex.value + 1) % list.length
+      scrollActiveCommandIntoView()
+    }
+    return
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    if (list.length > 0) {
+      activeCommandIndex.value = (activeCommandIndex.value - 1 + list.length) % list.length
+      scrollActiveCommandIntoView()
+    }
+    return
+  }
+  if (e.key === 'Enter') {
+    const selected = list[activeCommandIndex.value]
+    if (selected) {
+      e.preventDefault()
+      void executeCommand(selected)
+    }
+    return
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    commandPaletteOpen.value = false
+  }
+}
+
+function onGlobalKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    openCommandPalette()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
+})
+
+function onBack() {
+  router.back()
+}
 
 async function onLogout() {
   await auth.logout()
@@ -318,8 +479,10 @@ async function onLogout() {
           placeholder="Cari layanan..."
           readonly
           aria-label="Cari layanan"
-          class="app-shell__search"
-          :ui="{ base: 'h-10 text-[0.86rem]' }"
+          class="app-shell__search cursor-pointer"
+          :ui="{ base: 'h-10 text-[0.86rem] cursor-pointer' }"
+          @click="openCommandPalette()"
+          @keydown="onTriggerKeydown"
         >
           <template #trailing>
             <div class="app-shell__search-kbd" aria-hidden="true">
@@ -336,6 +499,7 @@ async function onLogout() {
             variant="ghost"
             aria-label="Kembali"
             class="app-shell__icon-button"
+            @click="onBack"
           />
           <UButton
             icon="i-lucide-bell"
@@ -401,6 +565,58 @@ async function onLogout() {
     <main class="app-shell__main">
       <slot />
     </main>
+
+    <UModal v-model:open="commandPaletteOpen" title="Cari Layanan">
+      <template #body>
+        <div ref="commandInputWrapperRef" class="space-y-3" @keydown="onPaletteKeydown">
+          <UInput
+            v-model="commandQuery"
+            icon="i-lucide-search"
+            placeholder="Ketik nama menu, mis. BPPU, Faktur, SPT, Tugas, Kelas..."
+            autofocus
+            class="w-full"
+          />
+
+          <div
+            v-if="filteredCommands.length > 0"
+            ref="commandListRef"
+            class="max-h-80 overflow-y-auto space-y-1 pr-0.5"
+            role="listbox"
+            aria-label="Daftar layanan"
+          >
+            <button
+              v-for="(cmd, idx) in filteredCommands"
+              :key="cmd.to"
+              type="button"
+              :data-cmd-idx="idx"
+              role="option"
+              :aria-selected="idx === activeCommandIndex"
+              class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors"
+              :class="idx === activeCommandIndex ? 'bg-primary/10 text-primary font-semibold' : 'text-default hover:bg-elevated'"
+              @mouseenter="activeCommandIndex = idx"
+              @click="executeCommand(cmd)"
+            >
+              <span class="flex min-w-0 items-center gap-2.5">
+                <UIcon
+                  :name="cmd.icon || 'i-lucide-arrow-right'"
+                  class="size-4 shrink-0"
+                  :class="idx === activeCommandIndex ? 'text-primary' : 'text-muted'"
+                />
+                <span class="truncate">{{ cmd.label }}</span>
+              </span>
+              <span v-if="cmd.group" class="flex shrink-0 items-center gap-1 text-xs text-muted">
+                <span>{{ cmd.group }}</span>
+                <UIcon v-if="cmd.external" name="i-lucide-external-link" class="size-3" />
+              </span>
+            </button>
+          </div>
+
+          <div v-else class="py-8 text-center text-sm text-muted">
+            Tidak ada layanan yang cocok dengan "{{ commandQuery }}".
+          </div>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 

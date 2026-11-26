@@ -110,16 +110,26 @@ const monitorGroups = computed(() => {
         <h1>Dasbor Guru</h1>
         <p>Pantau progres belajar siswa dan nilai dokumen yang sudah terbit.</p>
       </div>
-      <div v-if="dash && dash.classes.length" class="dash-head__actions">
-        <label for="guru-class-select" class="text-sm font-bold text-highlighted">Kelas</label>
-        <USelect
-          v-if="dash.classes.length > 1"
-          id="guru-class-select"
-          v-model="selectedClassId"
-          :items="classOptions"
-          class="w-full min-w-0 sm:w-80"
+      <div class="dash-head__actions">
+        <template v-if="dash && dash.classes.length">
+          <label for="guru-class-select" class="text-sm font-bold text-highlighted">Kelas</label>
+          <USelect
+            v-if="dash.classes.length > 1"
+            id="guru-class-select"
+            v-model="selectedClassId"
+            :items="classOptions"
+            class="w-full min-w-0 sm:w-80"
+          />
+          <span v-else class="text-sm font-semibold">{{ selectedClass?.name }} ({{ selectedClass?.academic_year }})</span>
+        </template>
+        <UButton
+          icon="i-lucide-refresh-cw"
+          label="Segarkan"
+          color="neutral"
+          variant="outline"
+          :loading="dashStatus === 'pending'"
+          @click="refreshDash()"
         />
-        <span v-else class="text-sm font-semibold">{{ selectedClass?.name }} ({{ selectedClass?.academic_year }})</span>
       </div>
     </div>
 
@@ -287,12 +297,12 @@ const monitorGroups = computed(() => {
     </template>
 
     <!-- Perlu perhatian (compact) -->
-    <section class="dash-panel" aria-labelledby="guru-attention-title">
+    <section v-if="attention.length > 0 || has('deposit')" class="dash-panel" aria-labelledby="guru-attention-title">
       <div class="dash-panel__head">
         <h2 id="guru-attention-title">Perlu Perhatian</h2>
-        <UButton to="/guru/deposit" size="xs" color="neutral" variant="outline" icon="i-lucide-wallet" label="Rekap Deposit" />
+        <UButton v-if="has('deposit')" to="/guru/deposit" size="xs" color="neutral" variant="outline" icon="i-lucide-wallet" label="Rekap Deposit" />
       </div>
-      <div class="dash-grid p-0 sm:grid-cols-3">
+      <div v-if="attention.length > 0" class="dash-grid p-0 sm:grid-cols-2 lg:grid-cols-4">
         <NuxtLink
           v-for="a in attention"
           :key="a.label"

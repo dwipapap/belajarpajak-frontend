@@ -5,9 +5,25 @@ import type { Bp26Create, Bp26Read, Bp26TaxNature, SchoolClass } from '~/types/a
 definePageMeta({ middleware: 'role', roles: ['siswa'] })
 
 const auth = useAuth()
+const route = useRoute()
 const { apiFetch } = useApi()
 const toast = useToast()
 const { signOpen, signing, openSign, confirmSign } = useBupotSubmitSign('bp26', 'BP26')
+
+const fromTugasId = computed(() => {
+  const q = route.query.from_tugas
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? String(val) : null
+})
+
+const editId = computed(() => {
+  const q = route.query.edit
+  const raw = Array.isArray(q) ? q[0] : q
+  const n = Number(raw)
+  return raw && Number.isFinite(n) && n > 0 ? n : undefined
+})
+const isEdit = computed(() => editId.value !== undefined)
+const loadError = ref<string | null>(null)
 
 const facilityChoiceOptions = bupotFacilityChoicesNonResident
 
@@ -48,6 +64,43 @@ const formState = reactive({
   document_date: new Date().toISOString().slice(0, 10),
   document_nitku: ''
 })
+
+if (editId.value !== undefined) {
+  const { data: existing, error: existingError } = await useAsyncData(
+    `siswa-bp26-edit-${editId.value}`,
+    () => apiFetch<Bp26Read>(`/api/v1/bp26/${editId.value}`)
+  )
+  if (existingError.value) {
+    loadError.value = apiErrorMessage(existingError.value, 'Gagal memuat konsep BP26.')
+  } else if (existing.value) {
+    if (existing.value.status !== 'draft') {
+      loadError.value = 'Hanya konsep BP26 (Belum Terbit) yang dapat diubah.'
+    } else {
+      Object.assign(formState, {
+        class_id: existing.value.class_id ?? undefined,
+        tax_month: existing.value.tax_month,
+        tax_year: existing.value.tax_year,
+        facility_choice: existing.value.tax_facility,
+        recipient_identity_number: existing.value.recipient_identity_number ?? '',
+        recipient_name: existing.value.recipient_name ?? '',
+        tax_type: existing.value.tax_type ?? '',
+        tax_object_code: existing.value.tax_object_code,
+        tax_object_name: existing.value.tax_object_name ?? '',
+        tax_nature: existing.value.tax_nature,
+        gross_income: existing.value.gross_income,
+        dpp_percent: existing.value.dpp_percent,
+        rate_percent: existing.value.rate_percent,
+        kap_kjs: existing.value.kap_kjs ?? '',
+        nomor_skd: existing.value.nomor_skd ?? '',
+        document_type: existing.value.document_type ?? 'Bukti Pembayaran',
+        document_number: existing.value.document_number ?? '',
+        document_date: existing.value.document_date ?? new Date().toISOString().slice(0, 10),
+        document_nitku: existing.value.document_nitku ?? ''
+      })
+    }
+  }
+}
+
 const { showClassField } = useAutoClass(formState, classOptions)
 const { masaPajak, masaPajakItems } = useMasaPajak(formState)
 
@@ -104,20 +157,26 @@ function buildPayload(): Bp26Create {
 }
 
 async function onSubmit() {
+  if (loadError.value) return
   saving.value = true
   submitError.value = null
   try {
-    const created = await apiFetch<Bp26Read>('/api/v1/bp26', {
-      method: 'POST',
-      body: buildPayload()
-    })
+    const saved = isEdit.value
+      ? await apiFetch<Bp26Read>(`/api/v1/bp26/${editId.value}`, {
+          method: 'PATCH',
+          body: buildPayload()
+        })
+      : await apiFetch<Bp26Read>('/api/v1/bp26', {
+          method: 'POST',
+          body: buildPayload()
+        })
 
     if (submitIntent.value === 'issue') {
-      openSign(created.id)
+      openSign(saved.id)
       return
     }
     toast.add({
-      title: 'Konsep BP26 disimpan',
+      title: isEdit.value ? 'Perubahan konsep BP26 disimpan' : 'Konsep BP26 disimpan',
       description: 'Dokumen masuk ke tab Belum Terbit.',
       color: 'success',
       icon: 'i-lucide-save'
@@ -141,14 +200,24 @@ async function onSubmit() {
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
       <NuxtLink to="/siswa/bp26">eBupot</NuxtLink>
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
-      <strong>BP 26 - Bukti Pemotongan WP Luar Negeri</strong>
+      <strong>{{ isEdit ? 'Edit Konsep BP 26 - Bukti Pemotongan WP Luar Negeri' : 'BP 26 - Bukti Pemotongan WP Luar Negeri' }}</strong>
     </div>
+
+    <UAlert
+      v-if="fromTugasId"
+      color="primary"
+      variant="subtle"
+      icon="i-lucide-clipboard-check"
+      title="Anda sedang mengerjakan tugas kelas."
+      :actions="[{ label: 'Kembali ke Tugas untuk Mengumpulkan', to: `/siswa/tugas/${fromTugasId}`, icon: 'i-lucide-arrow-left', color: 'primary', variant: 'soft' }]"
+      class="mb-3"
+    />
 
     <UForm :state="formState" :validate="validateBupotCreate" class="bupot-form" @submit="onSubmit">
       <div class="bupot-form__header">
         <div>
-          <p>{{ auth.user.value?.tenant_id ?? '1471110802000001' }}</p>
-          <h1>EBUPOT BP26</h1>
+          <p>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</p>
+          <h1>{{ isEdit ? 'Edit Konsep EBUPOT BP26' : 'EBUPOT BP26' }}</h1>
         </div>
         <div class="bupot-form__actions">
           <UButton
@@ -156,6 +225,7 @@ async function onSubmit() {
             icon="i-lucide-send"
             label="Submit"
             class="bupot-primary-button"
+            :disabled="Boolean(loadError)"
             :loading="saving && submitIntent === 'issue'"
             @click="submitIntent = 'issue';"
           />
@@ -164,6 +234,7 @@ async function onSubmit() {
             icon="i-lucide-save"
             label="Simpan Konsep"
             color="neutral"
+            :disabled="Boolean(loadError)"
             :loading="saving && submitIntent === 'draft'"
             @click="submitIntent = 'draft';"
           />
@@ -171,6 +242,13 @@ async function onSubmit() {
         </div>
       </div>
 
+      <UAlert
+        v-if="loadError"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :title="loadError"
+      />
       <UAlert
         v-if="submitError"
         color="error"

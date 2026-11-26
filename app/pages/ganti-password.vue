@@ -12,6 +12,11 @@ const state = reactive({
 })
 
 const loading = ref(false)
+const showCurrent = ref(false)
+const showNext = ref(false)
+const showConfirm = ref(false)
+
+const isForcedChange = computed(() => Boolean(auth.user.value?.must_change_password))
 
 function validate(state: { current?: string, next?: string, confirm?: string }) {
   const errors: { name: string, message: string }[] = []
@@ -63,7 +68,11 @@ async function onSubmit() {
           <div>
             <h1 class="font-semibold text-default">Ganti Kata Sandi</h1>
             <p class="text-sm text-muted">
-              Akun Anda masih memakai kata sandi awal. Buat kata sandi pribadi untuk melanjutkan.
+              {{
+                isForcedChange
+                  ? 'Akun Anda masih memakai kata sandi awal. Buat kata sandi pribadi untuk melanjutkan.'
+                  : 'Perbarui kata sandi akun Anda secara berkala untuk menjaga keamanan.'
+              }}
             </p>
           </div>
         </div>
@@ -71,21 +80,74 @@ async function onSubmit() {
 
       <UForm :state="state" :validate="validate" class="space-y-4" @submit="onSubmit">
         <UFormField name="current" label="Kata Sandi Saat Ini" required>
-          <UInput v-model="state.current" type="password" class="w-full" />
+          <UInput
+            v-model="state.current"
+            :type="showCurrent ? 'text' : 'password'"
+            autocomplete="current-password"
+            class="w-full"
+          >
+            <template #trailing>
+              <UButton
+                color="neutral"
+                variant="link"
+                :icon="showCurrent ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                :aria-label="showCurrent ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
+                @click="showCurrent = !showCurrent;"
+              />
+            </template>
+          </UInput>
         </UFormField>
         <UFormField name="next" label="Kata Sandi Baru" required help="Minimal 8 karakter.">
-          <UInput v-model="state.next" type="password" class="w-full" />
+          <UInput
+            v-model="state.next"
+            :type="showNext ? 'text' : 'password'"
+            autocomplete="new-password"
+            class="w-full"
+          >
+            <template #trailing>
+              <UButton
+                color="neutral"
+                variant="link"
+                :icon="showNext ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                :aria-label="showNext ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
+                @click="showNext = !showNext;"
+              />
+            </template>
+          </UInput>
         </UFormField>
         <UFormField name="confirm" label="Konfirmasi Kata Sandi Baru" required>
-          <UInput v-model="state.confirm" type="password" class="w-full" />
+          <UInput
+            v-model="state.confirm"
+            :type="showConfirm ? 'text' : 'password'"
+            autocomplete="new-password"
+            class="w-full"
+          >
+            <template #trailing>
+              <UButton
+                color="neutral"
+                variant="link"
+                :icon="showConfirm ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                :aria-label="showConfirm ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
+                @click="showConfirm = !showConfirm;"
+              />
+            </template>
+          </UInput>
         </UFormField>
 
         <div class="flex justify-end gap-2">
           <UButton
+            v-if="isForcedChange"
             label="Keluar"
             color="neutral"
             variant="ghost"
             @click="auth.logout()"
+          />
+          <UButton
+            v-else
+            label="Batal"
+            color="neutral"
+            variant="ghost"
+            @click="router.back()"
           />
           <UButton type="submit" label="Simpan Kata Sandi" :loading="loading" />
         </div>

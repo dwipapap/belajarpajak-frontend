@@ -68,6 +68,7 @@ async function refresh() {
 /** BATAL: kembalikan SPT terkait ke konsep (membatalkan kode billing ini). */
 async function batalBilling(row: BillingRead) {
   if (!row.spt_id) return
+  if (!window.confirm(`Batalkan kode billing ${row.code} dan kembalikan SPT terkait ke konsep?`)) return
   busy.value = true
   try {
     await apiFetch(`/api/v1/spt/${row.spt_id}/batal`, { method: 'POST' })
@@ -166,7 +167,7 @@ const columns: TableColumn<BillingRead>[] = [
     <div class="bupot-shell">
       <aside class="bupot-side">
         <div class="bupot-side__identity">
-          <strong>{{ auth.user.value?.tenant_id ?? '0000000000000000' }}</strong>
+          <strong>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</strong>
           <span>{{ auth.user.value?.full_name }}</span>
         </div>
         <div class="bupot-side__title">Kode Billing</div>
@@ -319,7 +320,7 @@ const columns: TableColumn<BillingRead>[] = [
         <div v-if="detailTarget" class="flex flex-col gap-3 text-sm">
           <div class="grid grid-cols-2 gap-2">
             <div><p class="text-muted">Kode Billing</p><p class="font-mono font-semibold">{{ detailTarget.code }}</p></div>
-            <div><p class="text-muted">Status</p><p>{{ detailTarget.status === 'paid' ? 'Sudah Dibayar' : 'Belum Dibayar' }}</p></div>
+            <div><p class="text-muted">Status</p><p>{{ detailTarget.status === 'paid' ? 'Sudah Dibayar' : detailTarget.status === 'cancelled' ? 'Dibatalkan' : 'Belum Dibayar' }}</p></div>
             <div><p class="text-muted">NTPN</p><p class="font-mono">{{ detailTarget.ntpn || '—' }}</p></div>
             <div><p class="text-muted">No. BPN</p><p class="font-mono">{{ detailTarget.no_bpn || '—' }}</p></div>
             <div><p class="text-muted">Kanal</p><p>{{ kanalLabel(detailTarget.kanal) }}</p></div>

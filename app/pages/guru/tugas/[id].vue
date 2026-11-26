@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  ApproveAutoScoresResult,
   AssignmentDetailRead,
   AssignmentDocType,
   AssignmentUpdate,
@@ -33,24 +34,41 @@ const { data: detail, status: detailStatus, refresh: refreshDetail } = useAsyncD
 
 const statusBusy = ref(false)
 const exportBusy = ref<'xlsx' | 'csv' | null>(null)
+const approveAllBusy = ref(false)
 const filterMode = ref<'all' | 'submitted' | 'ungraded' | 'missing'>('all')
+const searchStudent = ref('')
 
 function setFilterMode(mode: 'all' | 'submitted' | 'ungraded' | 'missing') {
   filterMode.value = mode
 }
 
+const autoGradableCount = computed(() =>
+  (detail.value?.submissions ?? []).filter(
+    r => r.submitted && r.final_score === null && r.auto_score !== null
+  ).length
+)
+
 const filteredSubmissions = computed(() => {
   const rows = detail.value?.submissions ?? []
-  switch (filterMode.value) {
-    case 'submitted':
-      return rows.filter(r => r.submitted)
-    case 'ungraded':
-      return rows.filter(r => r.submitted && r.final_score === null)
-    case 'missing':
-      return rows.filter(r => !r.submitted)
-    default:
-      return rows
-  }
+  const byMode = (() => {
+    switch (filterMode.value) {
+      case 'submitted':
+        return rows.filter(r => r.submitted)
+      case 'ungraded':
+        return rows.filter(r => r.submitted && r.final_score === null)
+      case 'missing':
+        return rows.filter(r => !r.submitted)
+      default:
+        return rows
+    }
+  })()
+  const q = searchStudent.value.trim().toLowerCase()
+  if (!q) return byMode
+  return byMode.filter(r =>
+    r.siswa_name.toLowerCase().includes(q)
+    || (r.siswa_nis ?? '').toLowerCase().includes(q)
+    || r.siswa_email.toLowerCase().includes(q)
+  )
 })
 
 // ---- Lifecycle actions (Publish / Close / Delete) ---------------------------
@@ -209,9 +227,40 @@ async function onSaveEdit() {
   }
 }
 
+// ---- Bulk approve auto-scores -----------------------------------------------
+async function onApproveAllAutoScores() {
+  if (!detail.value || autoGradableCount.value === 0) return
+  if (!window.confirm(`Sahkan skor otomatis sebagai nilai akhir untuk ${autoGradableCount.value} pengumpulan siswa?`)) {
+    return
+  }
+  approveAllBusy.value = true
+  try {
+    const res = await apiFetch<ApproveAutoScoresResult>(
+      `/api/v1/tugas/${detail.value.id}/approve-auto-scores`,
+      { method: 'POST' }
+    )
+    toast.add({
+      title: `${res.approved} nilai otomatis berhasil disahkan`,
+      color: 'success',
+      icon: 'i-lucide-check-check'
+    })
+    await refreshDetail()
+  } catch (error) {
+    toast.add({
+      title: 'Gagal mengesahkan nilai otomatis',
+      description: apiErrorMessage(error),
+      color: 'error',
+      icon: 'i-lucide-circle-alert'
+    })
+  } finally {
+    approveAllBusy.value = false
+  }
+}
+
 // ---- Grade & Auto-Checks Modal ----------------------------------------------
 const gradeOpen = ref(false)
 const gradeBusy = ref(false)
+const gradeMode = ref<'save' | 'next' | null>(null)
 const gradeError = ref<string | null>(null)
 const selectedSub = ref<SubmissionRead | null>(null)
 const gradeForm = reactive({
@@ -219,26 +268,42 @@ const gradeForm = reactive({
   teacher_feedback: ''
 })
 
-function openGradeModal(sub: SubmissionRead) {
+function applySelectedSub(sub: SubmissionRead) {
   selectedSub.value = sub
   gradeError.value = null
   gradeForm.final_score = sub.final_score ?? sub.auto_score ?? 0
   gradeForm.teacher_feedback = sub.teacher_feedback ?? ''
+}
+
+function openGradeModal(sub: SubmissionRead) {
+  applySelectedSub(sub)
   gradeOpen.value = true
 }
 
-async function onSaveGrade() {
+function findNextUngraded(submissions: SubmissionRead[], currentSiswaId: number): SubmissionRead | null {
+  if (!submissions.length) return null
+  const idx = submissions.findIndex(s => s.siswa_id === currentSiswaId)
+  const ordered = idx >= 0
+    ? [...submissions.slice(idx + 1), ...submissions.slice(0, idx)]
+    : submissions
+  return ordered.find(s => s.submitted && s.final_score === null && s.siswa_id !== currentSiswaId) ?? null
+}
+
+async function onSaveGrade(advanceNext = false) {
   if (!detail.value || !selectedSub.value) return
   const scoreNum = Number(gradeForm.final_score)
   if (Number.isNaN(scoreNum) || scoreNum < 0 || scoreNum > 100) {
     gradeError.value = 'Nilai akhir harus berupa angka antara 0 hingga 100.'
     return
   }
+  const currentSiswaId = selectedSub.value.siswa_id
+  const currentSiswaName = selectedSub.value.siswa_name
   gradeBusy.value = true
+  gradeMode.value = advanceNext ? 'next' : 'save'
   gradeError.value = null
   try {
     await apiFetch(
-      `/api/v1/tugas/${detail.value.id}/submissions/${selectedSub.value.siswa_id}`,
+      `/api/v1/tugas/${detail.value.id}/submissions/${currentSiswaId}`,
       {
         method: 'PATCH',
         body: {
@@ -249,17 +314,32 @@ async function onSaveGrade() {
     )
     toast.add({
       title: 'Nilai berhasil disimpan',
-      description: `${selectedSub.value.siswa_name} — Nilai Akhir: ${Math.round(scoreNum)}`,
+      description: `${currentSiswaName} — Nilai Akhir: ${Math.round(scoreNum)}`,
       color: 'success',
       icon: 'i-lucide-check-circle'
     })
-    gradeOpen.value = false
     await refreshDetail()
+    if (advanceNext) {
+      const nextSub = findNextUngraded(detail.value?.submissions ?? [], currentSiswaId)
+      if (nextSub) {
+        applySelectedSub(nextSub)
+      } else {
+        gradeOpen.value = false
+        toast.add({
+          title: 'Semua pengumpulan sudah dinilai',
+          description: 'Tidak ada siswa lain yang menunggu penilaian.',
+          color: 'info',
+          icon: 'i-lucide-check-circle'
+        })
+      }
+    } else {
+      gradeOpen.value = false
+    }
   } catch (error) {
     gradeError.value = apiErrorMessage(error, 'Gagal menyimpan nilai.')
   } finally {
-    gradeBusy.value = null as unknown as boolean
     gradeBusy.value = false
+    gradeMode.value = null
   }
 }
 </script>
@@ -443,34 +523,53 @@ async function onSaveGrade() {
                 Menampilkan seluruh siswa yang terdaftar di kelas {{ detail.class_name }}.
               </p>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UButton
-                label="Semua"
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="searchStudent"
+                icon="i-lucide-search"
+                placeholder="Cari nama, username, atau email..."
                 size="xs"
-                :color="filterMode === 'all' ? 'primary' : 'neutral'"
-                :variant="filterMode === 'all' ? 'solid' : 'soft'"
-                @click="setFilterMode('all')"
+                class="w-56"
               />
+              <div class="flex flex-wrap items-center gap-1.5">
+                <UButton
+                  label="Semua"
+                  size="xs"
+                  :color="filterMode === 'all' ? 'primary' : 'neutral'"
+                  :variant="filterMode === 'all' ? 'solid' : 'soft'"
+                  @click="setFilterMode('all')"
+                />
+                <UButton
+                  label="Sudah Kumpul"
+                  size="xs"
+                  :color="filterMode === 'submitted' ? 'primary' : 'neutral'"
+                  :variant="filterMode === 'submitted' ? 'solid' : 'soft'"
+                  @click="setFilterMode('submitted')"
+                />
+                <UButton
+                  label="Perlu Dinilai"
+                  size="xs"
+                  :color="filterMode === 'ungraded' ? 'warning' : 'neutral'"
+                  :variant="filterMode === 'ungraded' ? 'solid' : 'soft'"
+                  @click="setFilterMode('ungraded')"
+                />
+                <UButton
+                  label="Belum Mengumpulkan"
+                  size="xs"
+                  :color="filterMode === 'missing' ? 'primary' : 'neutral'"
+                  :variant="filterMode === 'missing' ? 'solid' : 'soft'"
+                  @click="setFilterMode('missing')"
+                />
+              </div>
               <UButton
-                label="Sudah Kumpul"
+                v-if="isGuru && autoGradableCount > 0"
+                icon="i-lucide-check-check"
+                :label="`Sahkan Semua Skor Otomatis (${autoGradableCount})`"
+                color="success"
+                variant="soft"
                 size="xs"
-                :color="filterMode === 'submitted' ? 'primary' : 'neutral'"
-                :variant="filterMode === 'submitted' ? 'solid' : 'soft'"
-                @click="setFilterMode('submitted')"
-              />
-              <UButton
-                label="Perlu Dinilai"
-                size="xs"
-                :color="filterMode === 'ungraded' ? 'warning' : 'neutral'"
-                :variant="filterMode === 'ungraded' ? 'solid' : 'soft'"
-                @click="setFilterMode('ungraded')"
-              />
-              <UButton
-                label="Belum Mengumpulkan"
-                size="xs"
-                :color="filterMode === 'missing' ? 'neutral' : 'neutral'"
-                :variant="filterMode === 'missing' ? 'solid' : 'soft'"
-                @click="setFilterMode('missing')"
+                :loading="approveAllBusy"
+                @click="onApproveAllAutoScores"
               />
             </div>
           </div>
@@ -710,7 +809,7 @@ async function onSaveGrade() {
             </div>
 
             <!-- Form Nilai Akhir Guru -->
-            <form class="space-y-4" @submit.prevent="onSaveGrade">
+            <form class="space-y-4" @submit.prevent="onSaveGrade(false)">
               <UFormField
                 label="Nilai Akhir Guru (0 – 100)"
                 required
@@ -738,7 +837,7 @@ async function onSaveGrade() {
                 />
               </UFormField>
 
-              <div class="flex justify-end gap-2 pt-2">
+              <div class="flex flex-wrap justify-end gap-2 pt-2">
                 <UButton label="Tutup" color="neutral" variant="ghost" @click="() => { gradeOpen = false }" />
                 <UButton
                   v-if="isGuru"
@@ -746,7 +845,20 @@ async function onSaveGrade() {
                   icon="i-lucide-check"
                   label="Simpan Nilai Akhir"
                   color="primary"
-                  :loading="gradeBusy"
+                  variant="soft"
+                  :disabled="gradeBusy"
+                  :loading="gradeBusy && gradeMode === 'save'"
+                />
+                <UButton
+                  v-if="isGuru"
+                  type="button"
+                  icon="i-lucide-arrow-right"
+                  trailing
+                  label="Simpan & Siswa Berikutnya"
+                  color="primary"
+                  :disabled="gradeBusy"
+                  :loading="gradeBusy && gradeMode === 'next'"
+                  @click="onSaveGrade(true)"
                 />
               </div>
             </form>

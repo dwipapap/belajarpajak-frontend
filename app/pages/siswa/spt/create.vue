@@ -7,6 +7,13 @@ definePageMeta({ middleware: 'role', roles: ['siswa'] })
 const { apiFetch } = useApi()
 const toast = useToast()
 const router = useRouter()
+const route = useRoute()
+
+const fromTugasId = computed(() => {
+  const q = route.query.from_tugas
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? String(val) : null
+})
 
 const step = ref(0)
 const busy = ref(false)
@@ -107,6 +114,16 @@ async function submit() {
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
       <strong>Buat Konsep SPT</strong>
     </div>
+
+    <UAlert
+      v-if="fromTugasId"
+      color="primary"
+      variant="subtle"
+      icon="i-lucide-clipboard-check"
+      title="Anda sedang mengerjakan tugas kelas."
+      :actions="[{ label: 'Kembali ke Tugas untuk Mengumpulkan', to: `/siswa/tugas/${fromTugasId}`, icon: 'i-lucide-arrow-left', color: 'primary', variant: 'soft' }]"
+      class="mb-3"
+    />
 
     <div class="spt-wizard">
       <UStepper v-model="step" :items="sptWizardSteps" />

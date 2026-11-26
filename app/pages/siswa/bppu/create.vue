@@ -10,9 +10,25 @@ import type {
 definePageMeta({ middleware: 'role', roles: ['siswa'] })
 
 const auth = useAuth()
+const route = useRoute()
 const { apiFetch } = useApi()
 const toast = useToast()
 const { signOpen, signing, openSign, confirmSign } = useBupotSubmitSign('bppu', 'BPPU')
+
+const fromTugasId = computed(() => {
+  const q = route.query.from_tugas
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? String(val) : null
+})
+
+const editId = computed(() => {
+  const q = route.query.edit
+  const raw = Array.isArray(q) ? q[0] : q
+  const n = Number(raw)
+  return raw && Number.isFinite(n) && n > 0 ? n : undefined
+})
+const isEdit = computed(() => editId.value !== undefined)
+const loadError = ref<string | null>(null)
 
 const facilityOptions = bupotFacilityChoices
 
@@ -57,6 +73,47 @@ const formState = reactive({
   document_date: new Date().toISOString().slice(0, 10),
   document_nitku: ''
 })
+
+if (editId.value !== undefined) {
+  const { data: existing, error: existingError } = await useAsyncData(
+    `siswa-bppu-edit-${editId.value}`,
+    () => apiFetch<BppuRead>(`/api/v1/bppu/${editId.value}`)
+  )
+  if (existingError.value) {
+    loadError.value = apiErrorMessage(existingError.value, 'Gagal memuat konsep BPPU.')
+  } else if (existing.value) {
+    if (existing.value.status !== 'draft') {
+      loadError.value = 'Hanya konsep BPPU (Belum Terbit) yang dapat diubah.'
+    } else {
+      Object.assign(formState, {
+        class_id: existing.value.class_id ?? undefined,
+        tax_month: existing.value.tax_month,
+        tax_year: existing.value.tax_year,
+        withholder_npwp: existing.value.withholder_npwp ?? formState.withholder_npwp,
+        withholder_name: existing.value.withholder_name ?? formState.withholder_name,
+        withholder_nitku: existing.value.withholder_nitku ?? formState.withholder_nitku,
+        recipient_identity_number: existing.value.recipient_identity_number ?? '',
+        recipient_name: existing.value.recipient_name ?? '',
+        recipient_address: existing.value.recipient_address ?? '',
+        recipient_nitku: existing.value.recipient_nitku ?? '',
+        tax_facility: existing.value.tax_facility,
+        tax_type: existing.value.tax_type ?? '',
+        tax_object_code: existing.value.tax_object_code,
+        tax_object_name: existing.value.tax_object_name ?? '',
+        income_type: existing.value.income_type ?? '',
+        tax_nature: existing.value.tax_nature,
+        dpp: existing.value.dpp,
+        rate_percent: existing.value.rate_percent,
+        kap_kjs: existing.value.kap_kjs ?? '',
+        document_type: existing.value.document_type ?? 'Bukti Pembayaran',
+        document_number: existing.value.document_number ?? '',
+        document_date: existing.value.document_date ?? new Date().toISOString().slice(0, 10),
+        document_nitku: existing.value.document_nitku ?? ''
+      })
+    }
+  }
+}
+
 const { showClassField } = useAutoClass(formState, classOptions)
 const { masaPajak, masaPajakItems } = useMasaPajak(formState)
 
@@ -121,20 +178,26 @@ function validateBppu(state: typeof formState) {
 }
 
 async function onSubmit() {
+  if (loadError.value) return
   saving.value = true
   submitError.value = null
   try {
-    const created = await apiFetch<BppuRead>('/api/v1/bppu', {
-      method: 'POST',
-      body: buildPayload()
-    })
+    const saved = isEdit.value
+      ? await apiFetch<BppuRead>(`/api/v1/bppu/${editId.value}`, {
+          method: 'PATCH',
+          body: buildPayload()
+        })
+      : await apiFetch<BppuRead>('/api/v1/bppu', {
+          method: 'POST',
+          body: buildPayload()
+        })
 
     if (submitIntent.value === 'issue') {
-      openSign(created.id)
+      openSign(saved.id)
       return
     }
     toast.add({
-      title: 'Konsep BPPU disimpan',
+      title: isEdit.value ? 'Perubahan konsep BPPU disimpan' : 'Konsep BPPU disimpan',
       description: 'Dokumen masuk ke tab Belum Terbit.',
       color: 'success',
       icon: 'i-lucide-save'
@@ -158,14 +221,24 @@ async function onSubmit() {
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
       <NuxtLink to="/siswa/bppu">eBupot</NuxtLink>
       <UIcon name="i-lucide-chevron-right" class="size-3.5" />
-      <strong>BPPU - Bukti Pemotongan PPh Unifikasi</strong>
+      <strong>{{ isEdit ? 'Edit Konsep BPPU - Bukti Pemotongan PPh Unifikasi' : 'BPPU - Bukti Pemotongan PPh Unifikasi' }}</strong>
     </div>
+
+    <UAlert
+      v-if="fromTugasId"
+      color="primary"
+      variant="subtle"
+      icon="i-lucide-clipboard-check"
+      title="Anda sedang mengerjakan tugas kelas."
+      :actions="[{ label: 'Kembali ke Tugas untuk Mengumpulkan', to: `/siswa/tugas/${fromTugasId}`, icon: 'i-lucide-arrow-left', color: 'primary', variant: 'soft' }]"
+      class="mb-3"
+    />
 
     <UForm :state="formState" :validate="validateBppu" class="bupot-form" @submit="onSubmit">
       <div class="bupot-form__header">
         <div>
-          <p>{{ auth.user.value?.tenant_id ?? '1471110802000001' }}</p>
-          <h1>EBUPOT BPU</h1>
+          <p>{{ auth.user.value?.username || auth.user.value?.tenant_name || '0000000000000000' }}</p>
+          <h1>{{ isEdit ? 'Edit Konsep EBUPOT BPU' : 'EBUPOT BPU' }}</h1>
         </div>
         <div class="bupot-form__actions">
           <UButton
@@ -173,6 +246,7 @@ async function onSubmit() {
             icon="i-lucide-send"
             label="Submit"
             class="bupot-primary-button"
+            :disabled="Boolean(loadError)"
             :loading="saving && submitIntent === 'issue'"
             @click="submitIntent = 'issue';"
           />
@@ -181,6 +255,7 @@ async function onSubmit() {
             icon="i-lucide-save"
             label="Simpan Konsep"
             color="neutral"
+            :disabled="Boolean(loadError)"
             :loading="saving && submitIntent === 'draft'"
             @click="submitIntent = 'draft';"
           />
@@ -188,6 +263,13 @@ async function onSubmit() {
         </div>
       </div>
 
+      <UAlert
+        v-if="loadError"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :title="loadError"
+      />
       <UAlert
         v-if="submitError"
         color="error"
