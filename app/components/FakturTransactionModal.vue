@@ -7,13 +7,21 @@ const props = defineProps<{
   line?: TaxInvoiceLineCreate | null
   /** Faktur-level kode transaksi — 04/05 force DPP Nilai Lain on every line. */
   transactionCode?: string
+  /** When true (e.g. Siswa Faktur Keluaran), DPP, DPP Nilai Lain, PPN, and PPnBM are typed manually. */
+  manualTax?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ save: [TaxInvoiceLineCreate] }>()
 
 /** The form always picks a kode from the list, so it is never null in here. */
-type LineFormState = Omit<TaxInvoiceLineCreate, 'item_code'> & { item_code: string }
+type LineFormState = Omit<TaxInvoiceLineCreate, 'item_code' | 'dpp' | 'dpp_other' | 'ppn' | 'ppnbm'> & {
+  item_code: string
+  dpp: number
+  dpp_other: number
+  ppn: number
+  ppnbm: number
+}
 
 function emptyLine(): LineFormState {
   return {
@@ -24,9 +32,13 @@ function emptyLine(): LineFormState {
     unit_price: 0,
     quantity: 1,
     discount: 0,
+    dpp: 0,
     use_dpp_other: false,
+    dpp_other: 0,
     ppn_rate_percent: 12,
-    ppnbm_rate_percent: 0
+    ppn: 0,
+    ppnbm_rate_percent: 0,
+    ppnbm: 0
   }
 }
 
@@ -37,15 +49,30 @@ const dppOtherLocked = computed(() => DPP_OTHER_CODES.includes(props.transaction
 
 watch(open, (isOpen) => {
   if (!isOpen) return
-  Object.assign(
-    formState,
-    props.line ? { ...props.line, item_code: props.line.item_code ?? GENERAL_ITEM_CODE } : emptyLine()
-  )
+  if (props.line) {
+    const calc = calculateLine(props.line)
+    Object.assign(formState, {
+      ...props.line,
+      item_code: props.line.item_code ?? GENERAL_ITEM_CODE,
+      dpp: props.line.dpp ?? calc.dpp,
+      dpp_other: props.line.dpp_other ?? calc.dpp_other,
+      ppn: props.line.ppn ?? calc.ppn,
+      ppnbm: props.line.ppnbm ?? calc.ppnbm
+    })
+  } else {
+    Object.assign(formState, emptyLine())
+  }
   if (dppOtherLocked.value) formState.use_dpp_other = true
 })
 
 watch(dppOtherLocked, (locked) => {
   if (locked) formState.use_dpp_other = true
+})
+
+watch(() => formState.use_dpp_other, (checked) => {
+  if (!checked && props.manualTax) {
+    formState.dpp_other = 0
+  }
 })
 
 const calculated = computed(() => calculateLine(formState))
@@ -81,7 +108,18 @@ function downloadCodes() {
 }
 
 function onSubmit() {
-  emit('save', { ...formState })
+  if (props.manualTax) {
+    emit('save', {
+      ...formState,
+      dpp: Math.max(0, Math.round(Number(formState.dpp || 0))),
+      dpp_other: formState.use_dpp_other ? Math.max(0, Math.round(Number(formState.dpp_other || 0))) : 0,
+      ppn: Math.max(0, Math.round(Number(formState.ppn || 0))),
+      ppnbm: Math.max(0, Math.round(Number(formState.ppnbm || 0)))
+    })
+  } else {
+    const { dpp: _d, dpp_other: _do, ppn: _p, ppnbm: _pb, ...autoPayload } = formState
+    emit('save', autoPayload)
+  }
   open.value = false
 }
 </script>
@@ -171,7 +209,14 @@ function onSubmit() {
 
         <section class="grid gap-3 sm:grid-cols-3">
           <UFormField name="dpp" label="DPP">
-            <UInput :model-value="formatCurrency(calculated.dpp)" disabled class="w-full" />
+            <UInput
+              v-if="props.manualTax"
+              v-model.number="formState.dpp"
+              type="number"
+              min="0"
+              class="w-full"
+            />
+            <UInput v-else :model-value="formatCurrency(calculated.dpp)" disabled class="w-full" />
           </UFormField>
 
           <UFormField
@@ -182,6 +227,15 @@ function onSubmit() {
             <div class="flex items-center gap-2">
               <UCheckbox v-model="formState.use_dpp_other" :disabled="dppOtherLocked" />
               <UInput
+                v-if="props.manualTax"
+                v-model.number="formState.dpp_other"
+                type="number"
+                min="0"
+                :disabled="!formState.use_dpp_other"
+                class="w-full"
+              />
+              <UInput
+                v-else
                 :model-value="formatCurrency(calculated.dpp_other)"
                 disabled
                 class="w-full"
@@ -198,7 +252,14 @@ function onSubmit() {
           </UFormField>
 
           <UFormField name="ppn" label="PPN">
-            <UInput :model-value="formatCurrency(calculated.ppn)" disabled class="w-full" />
+            <UInput
+              v-if="props.manualTax"
+              v-model.number="formState.ppn"
+              type="number"
+              min="0"
+              class="w-full"
+            />
+            <UInput v-else :model-value="formatCurrency(calculated.ppn)" disabled class="w-full" />
           </UFormField>
 
           <UFormField name="ppnbm_rate_percent" label="Tarif PPnBM (%)">
@@ -212,7 +273,14 @@ function onSubmit() {
           </UFormField>
 
           <UFormField name="ppnbm" label="PPnBM">
-            <UInput :model-value="formatCurrency(calculated.ppnbm)" disabled class="w-full" />
+            <UInput
+              v-if="props.manualTax"
+              v-model.number="formState.ppnbm"
+              type="number"
+              min="0"
+              class="w-full"
+            />
+            <UInput v-else :model-value="formatCurrency(calculated.ppnbm)" disabled class="w-full" />
           </UFormField>
         </section>
       </UForm>

@@ -362,8 +362,8 @@ async function onSubmit() {
           </UFormField>
 
 
-          <UFormField name="rate_percent" label="Tarif (%)" required>
-            <UInput v-model="formState.rate_percent" type="number" :disabled="!rateEditable" class="w-full" />
+          <UFormField name="rate_percent" label="Tarif (%)" description="Terisi otomatis sesuai Nama Objek Pajak yang dipilih" required>
+            <UInput v-model="formState.rate_percent" type="number" step="0.01" :disabled="!rateEditable" class="w-full" />
           </UFormField>
 
           <UFormField name="income_tax" label="Pajak Penghasilan (Rp)" required>

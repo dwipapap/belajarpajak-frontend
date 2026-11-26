@@ -47,7 +47,10 @@ export function useObjekPajak(
   )
 
   const items = computed(() =>
-    data.value.map(item => ({ label: `${item.kode} - ${item.nama}`, value: item.kode }))
+    data.value.map(item => ({
+      label: item.tarif !== null ? `${item.kode} - ${item.nama} (${item.tarif}%)` : `${item.kode} - ${item.nama}`,
+      value: item.kode
+    }))
   )
   const selected = computed(() => data.value.find(item => item.kode === state.tax_object_code))
 
@@ -60,7 +63,7 @@ export function useObjekPajak(
 
   watch(
     selected,
-    (obj) => {
+    (obj, prevObj) => {
       if (!obj) return
       if ('tax_object_name' in state) state.tax_object_name = obj.nama.slice(0, 150)
       if ('income_type' in state) state.income_type = obj.nama.slice(0, 150)
@@ -68,7 +71,11 @@ export function useObjekPajak(
       if ('tax_nature' in state && obj.sifat) {
         state.tax_nature = obj.sifat.toLowerCase() === 'final' ? 'final' : 'non_final'
       }
-      if (obj.tarif !== null) state.rate_percent = obj.tarif
+      if (obj.tarif !== null) {
+        state.rate_percent = obj.tarif
+      } else if (prevObj && prevObj.kode !== obj.kode) {
+        state.rate_percent = 0
+      }
       state.kap_kjs = obj.kap_kjs
     },
     { immediate: true }

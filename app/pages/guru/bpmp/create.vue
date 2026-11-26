@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import type { BpmpCreate, BpmpRead, BpmpTaxNature, SchoolClass } from '~/types/api'
+
+definePageMeta({ middleware: 'role', roles: ['guru'] })
+
+const auth = useAuth()
+const route = useRoute()
+const { apiFetch } = useApi()
+const toast = useToast()
+
+const editId = computed(() => {
+  const q = route.query.edit
+  const raw = Array.isArray(q) ? q[0] : q
+  const n = Number(raw)
+  return raw && Number.isFinite(n) && n > 0 ? n : undefined
+})
+const isEdit = computed(() => editId.value !== undefined)
+const loadError = ref<string | null>(null)
+
+const ptkpStatusOptions = ['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3']
+const terCategoryByPtkp: Record<string, string> = {
+  'TK/0': 'A',
+  'TK/1': 'A',
+  'K/0': 'A',
+  'TK/2': 'B',
+  'TK/3': 'B',
+  'K/1': 'B',
+  'K/2': 'B',
+  'K/3': 'C'
+}
+const documentTypeOptions = bupotDocumentTypes
+
+const { data: classes } = useAsyncData(
+  'guru-bpmp-create-classes',
+  () => apiFetch<SchoolClass[]>('/api/v1/classes'),
+  { default: () => [] as SchoolClass[] }
+)
+
+const classOptions = computed(() => [
+  { label: 'Simulasi Pribadi Guru (tidak dibagikan ke kelas)', value: undefined as number | undefined },
+  ...classes.value.map(item => ({
+    label: `Bagikan ke Kelas ${item.name} (${item.academic_year})`,
+    value: item.id as number | undefined
+  }))
+])
+
+const formState = reactive({
+  class_id: undefined as number | undefined,
+  tax_month: new Date().getMonth() + 1,
+  tax_year: new Date().getFullYear(),
+  status: 'NORMAL',
+  tax_facility_label: 'Tanpa Fasilitas',
+  recipient_identity_number: '',
+  recipient_name: '',
+  ptkp_status: 'TK/0',
+  tax_type: 'PPh 21',
+  tax_object_code: '',
+  tax_object_name: '',
+  tax_nature: 'non_final' as BpmpTaxNature,
+  gross_income: 0,
+  dpp_percent: 100,
+  rate_percent: 0,
+  income_tax: 0,
+  kap_kjs: '',
+  document_type: 'Bukti Pembayaran',
+  document_number: '',
+  document_date: new Date().toISOString().slice(0, 10),
+  document_nitku: ''
+})
+
+if (editId.value !== undefined) {
+  const { data: existing, error: existingError } = await useAsyncData(
+    `guru-bpmp-edit-${editId.value}`,
+    () => apiFetch<BpmpRead>(`/api/v1/bpmp/${editId.value}`)
+  )
+  if (existingError.value) {
+    loadError.value = apiErrorMessage(existingError.value, 'Gagal memuat konsep BPMP.')
+  } else if (existing.value) {
+    if (existing.value.status !== 'draft') {
+      loadError.value = 'Hanya konsep BPMP (Belum Terbit) yang dapat diubah.'
+    } else {
+      Object.assign(formState, {
+        class_id: existing.value.class_id ?? undefined,
+        tax_month: existing.value.tax_month,
+        tax_year: existing.value.tax_year,
+        recipient_identity_number: existing.value.recipient_identity_number ?? '',
+        recipient_name: existing.value.recipient_name ?? '',
+        ptkp_status: existing.value.ptkp_status ?? 'TK/0',
+        tax_type: existing.value.tax_type ?? 'PPh 21',
+        tax_object_code: existing.value.tax_object_code,
+        tax_object_name: existing.value.tax_object_name ?? '',
+        tax_nature: existing.value.tax_nature,
+        gross_income: existing.value.gross_income,
+        dpp_percent: existing.value.dpp_percent,
+        rate_percent: existing.value.rate_percent,
+        income_tax: existing.value.income_tax,
+        kap_kjs: existing.value.kap_kjs ?? '',
+        document_type: existing.value.document_type ?? 'Bukti Pembayaran',
+        document_number: existing.value.document_number ?? '',
+        document_date: existing.value.document_date ?? new Date().toISOString().slice(0, 10),
+        document_nitku: existing.value.document_nitku ?? ''
+      })
+    }
+  }
+}
+
+const { masaPajak, masaPajakItems } = useMasaPajak(formState)
+const { items: taxObjectItems, loading: taxObjectLoading, natureLabel } = useObjekPajak(
+  'bpmp',
+  formState,
+  () => '9'
+)
+const terCategory = computed(() => terCategoryByPtkp[formState.ptkp_status] ?? '-')
+
+const saving = ref(false)
+const submitIntent = ref<'draft' | 'issue'>('draft')
+const submitError = ref<string | null>(null)
+const signOpen = ref(false)
+const signing = ref(false)
+const pendingSlipId = ref<number | null>(null)
+
+function buildPayload(): BpmpCreate {
+  return {
+    class_id: formState.class_id,
+    tax_month: Number(formState.tax_month),
+    tax_year: Number(formState.tax_year),
+    recipient_identity_number: formState.recipient_identity_number,
+    recipient_name: formState.recipient_name,
+    ptkp_status: formState.ptkp_status,
+    tax_type: formState.tax_type,
+    tax_object_code: formState.tax_object_code,
+    tax_object_name: formState.tax_object_name,
+    tax_nature: formState.tax_nature,
+    tax_facility: 'none',
+    gross_income: Number(formState.gross_income),
+    dpp_percent: Number(formState.dpp_percent),
+    rate_percent: Number(formState.rate_percent),
+    income_tax: Math.max(0, Math.round(Number(formState.income_tax || 0))),
+    kap_kjs: formState.kap_kjs || null,
+    document_type: formState.document_type || null,
+    document_number: formState.document_number || null,
+    document_date: formState.document_date || null,
+    document_nitku: formState.document_nitku || null
+  }
+}
+
+async function onSubmit() {
+  if (loadError.value) return
+  saving.value = true
+  submitError.value = null
+  try {
+    const saved = isEdit.value
+      ? await apiFetch<BpmpRead>(`/api/v1/bpmp/${editId.value}`, { method: 'PATCH', body: buildPayload() })
+      : await apiFetch<BpmpRead>('/api/v1/bpmp', { method: 'POST', body: buildPayload() })
+
+    if (submitIntent.value === 'issue') {
+      pendingSlipId.value = saved.id
+      signOpen.value = true
+      return
+    }
+    toast.add({
+      title: isEdit.value ? 'Perubahan simulasi BPMP disimpan' : 'Simulasi BPMP disimpan sebagai konsep',
+      color: 'success',
+      icon: 'i-lucide-save'
+    })
+    await navigateTo('/guru/bpmp')
+  } catch (error) {
+    submitError.value = apiErrorMessage(error, 'Gagal menyimpan simulasi BPMP.')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmSign(payload: { signer_name?: string; kode_otorisasi: string }) {
+  if (pendingSlipId.value === null) return
+  signing.value = true
+  try {
+    await apiFetch(`/api/v1/bpmp/${pendingSlipId.value}/issue`, {
+      method: 'POST',
+      body: { signer_name: payload.signer_name, kode_otorisasi: payload.kode_otorisasi }
+    })
+    toast.add({
+      title: 'Simulasi BPMP diterbitkan',
+      description: formState.class_id
+        ? 'Siswa di kelas terpilih kini dapat melihat dokumen ini sebagai Contoh dari Guru.'
+        : 'Dokumen tersimpan di daftar Simulasi Guru dan siap dicetak PDF.',
+      color: 'success',
+      icon: 'i-lucide-send'
+    })
+    signOpen.value = false
+    pendingSlipId.value = null
+    await navigateTo('/guru/bpmp')
+  } catch (error) {
+    submitError.value = apiErrorMessage(error, 'Gagal menerbitkan simulasi BPMP.')
+  } finally {
+    signing.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="bupot-create">
+    <DocumentSignModal v-model:open="signOpen" :loading="signing" @confirm="confirmSign" />
+    <div class="bupot-breadcrumb">
+      <NuxtLink to="/guru">Beranda</NuxtLink>
+      <UIcon name="i-lucide-chevron-right" class="size-3.5" />
+      <NuxtLink to="/guru/bpmp">eBupot BPMP</NuxtLink>
+      <UIcon name="i-lucide-chevron-right" class="size-3.5" />
+      <strong>{{ isEdit ? 'Edit Simulasi BPMP Guru' : 'Buat Simulasi BPMP Guru' }}</strong>
+    </div>
+
+    <UForm :state="formState" :validate="validateBupotCreate" class="bupot-form" @submit="onSubmit">
+      <div class="bupot-form__header">
+        <div>
+          <p>{{ auth.user.value?.full_name || 'Guru' }} · Mode Pembelajaran Guru</p>
+          <h1>{{ isEdit ? 'Edit Simulasi BPMP (Guru)' : 'Simulasi BPMP — Bulanan Pegawai Tetap' }}</h1>
+        </div>
+        <div class="bupot-form__actions">
+          <UButton
+            type="submit"
+            icon="i-lucide-send"
+            label="Submit & Terbitkan"
+            class="bupot-primary-button"
+            :disabled="Boolean(loadError)"
+            :loading="saving && submitIntent === 'issue'"
+            @click="submitIntent = 'issue';"
+          />
+          <UButton
+            type="submit"
+            icon="i-lucide-save"
+            label="Simpan Konsep"
+            color="neutral"
+            :disabled="Boolean(loadError)"
+            :loading="saving && submitIntent === 'draft'"
+            @click="submitIntent = 'draft';"
+          />
+          <UButton to="/guru/bpmp" icon="i-lucide-arrow-left" label="Kembali" color="neutral" variant="ghost" />
+        </div>
+      </div>
+
+      <UAlert v-if="loadError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="loadError" />
+      <UAlert v-if="submitError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="submitError" />
+      <UAlert
+        color="info"
+        variant="subtle"
+        icon="i-lucide-graduation-cap"
+        title="Pilih kelas jika ingin membagikan bukti potong terbit ini sebagai contoh belajar bagi siswa, atau pilih Simulasi Pribadi Guru untuk latihan mandiri."
+      />
+
+      <section class="bupot-section">
+        <header><h2>Informasi Umum</h2></header>
+        <div class="bupot-grid">
+          <UFormField name="class_id" label="Visibilitas / Bagikan ke Kelas">
+            <USelect v-model="formState.class_id" :items="classOptions" class="w-full" />
+          </UFormField>
+
+          <UFormField name="tax_month" label="Masa Pajak" required>
+            <USelect v-model="masaPajak" :items="masaPajakItems" class="w-full" />
+          </UFormField>
+
+          <UFormField name="recipient_identity_number" label="Nomor Identitas WP (16 digit)" required>
+            <UInput v-model="formState.recipient_identity_number" class="w-full" />
+          </UFormField>
+
+          <UFormField name="recipient_name" label="Nama Pegawai" required>
+            <UInput v-model="formState.recipient_name" class="w-full" />
+          </UFormField>
+        </div>
+      </section>
+
+      <section class="bupot-section">
+        <header><h2>Penghitungan Pajak Penghasilan</h2></header>
+        <div class="bupot-grid">
+          <UFormField name="tax_object_code" label="Nama Objek Pajak" required>
+            <USelectMenu
+              v-model="formState.tax_object_code"
+              :items="taxObjectItems"
+              value-key="value"
+              :loading="taxObjectLoading"
+              placeholder="Cari nama objek pajak..."
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField name="tax_type" label="Jenis Pajak" required>
+            <UInput v-model="formState.tax_type" disabled class="w-full" />
+          </UFormField>
+
+          <UFormField name="tax_object_code_readonly" label="Kode Objek Pajak" required>
+            <UInput v-model="formState.tax_object_code" disabled class="w-full" />
+          </UFormField>
+
+          <UFormField name="tax_nature" label="Sifat Pajak Penghasilan" required>
+            <UInput :model-value="natureLabel" disabled class="w-full" />
+          </UFormField>
+
+          <UFormField name="gross_income" label="Penghasilan Bruto (Rp)" required>
+            <UInput v-model.number="formState.gross_income" type="number" class="w-full" />
+          </UFormField>
+
+          <UFormField name="dpp_percent" label="DPP (%)" required>
+            <UInput v-model.number="formState.dpp_percent" type="number" class="w-full" />
+          </UFormField>
+
+          <UFormField name="rate_percent" label="Tarif (%)" description="Hitung dan isi tarif (%) secara manual" required>
+            <UInput v-model.number="formState.rate_percent" type="number" min="0" max="100" step="0.01" class="w-full" />
+          </UFormField>
+
+          <UFormField name="income_tax" label="Pajak Penghasilan (Rp)" description="Hitung dan isi nominal PPh (Rp) secara manual" required>
+            <UInput v-model.number="formState.income_tax" type="number" min="0" class="w-full" />
+          </UFormField>
+
+          <UFormField name="kap_kjs" label="KAP" required>
+            <UInput v-model="formState.kap_kjs" disabled class="w-full" />
+          </UFormField>
+        </div>
+      </section>
+
+      <section class="bupot-section">
+        <header><h2>Status PTKP / Kategori TER</h2></header>
+        <div class="bupot-grid">
+          <UFormField name="ptkp_status" label="Status PTKP" required>
+            <USelect v-model="formState.ptkp_status" :items="ptkpStatusOptions" class="w-full" />
+          </UFormField>
+
+          <UFormField name="ter_category" label="Kategori TER (PMK 168/2023)">
+            <UInput :model-value="terCategory" disabled class="w-full" />
+          </UFormField>
+        </div>
+      </section>
+
+      <section class="bupot-section">
+        <header><h2>Dokumen Referensi</h2></header>
+        <div class="bupot-grid">
+          <UFormField name="document_type" label="Jenis Dokumen" required>
+            <USelect v-model="formState.document_type" :items="documentTypeOptions" class="w-full" />
+          </UFormField>
+
+          <UFormField name="document_number" label="Nomor Dokumen" required>
+            <UInput v-model="formState.document_number" class="w-full" />
+          </UFormField>
+
+          <UFormField name="document_date" label="Tanggal Dokumen" required>
+            <UInput v-model="formState.document_date" type="date" class="w-full" />
+          </UFormField>
+
+          <UFormField name="document_nitku" label="NITKU Dokumen">
+            <UInput v-model="formState.document_nitku" class="w-full" />
+          </UFormField>
+        </div>
+      </section>
+    </UForm>
+  </div>
+</template>

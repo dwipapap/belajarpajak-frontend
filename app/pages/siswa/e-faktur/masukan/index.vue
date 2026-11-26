@@ -383,7 +383,7 @@ const canActOnSelection = computed(() => selectedIds.value.size > 0)
                 <UButton v-if="row.original.status === 'draft'" :to="`/siswa/e-faktur/masukan/${row.original.id}`" icon="i-lucide-pencil" size="xs" color="neutral" variant="soft" label="Ubah" />
               </div>
             </template>
-            <template #empty><p class="py-8 text-center text-sm text-muted">Belum ada faktur masukan. Faktur muncul otomatis di sini saat penjual (teman sekelas) meng-upload faktur dengan Anda sebagai pembeli.</p></template>
+            <template #empty><p class="py-8 text-center text-sm text-muted">Belum ada faktur masukan. Faktur masukan akan muncul otomatis di sini setelah Guru mengirimkannya ke kelas Anda.</p></template>
           </UTable>
         </div>
 

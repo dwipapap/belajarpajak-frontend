@@ -575,7 +575,10 @@ export type BpmpTaxNature = Bp21TaxNature
 export type BpmpTaxFacility = Bp21TaxFacility
 export type BpmpSptFlag = Bp26SptFlag
 export type BpmpRead = Omit<BppuRead, never>
-export type BpmpCreate = Omit<BppuCreate, never> & { ptkp_status?: string | null }
+export type BpmpCreate = Omit<BppuCreate, never> & {
+  ptkp_status?: string | null
+  income_tax?: number | null
+}
 export type BpmpListResponse = Paginated<BpmpRead>
 export type BpmpSummary = Bp21Summary
 export type BpmpImportResult = BppuImportResult
@@ -695,9 +698,13 @@ export interface TaxInvoiceLineCreate {
   unit_price: number
   quantity: number
   discount: number
+  dpp?: number | null
   use_dpp_other: boolean
+  dpp_other?: number | null
   ppn_rate_percent: number
+  ppn?: number | null
   ppnbm_rate_percent: number
+  ppnbm?: number | null
 }
 
 export interface TaxInvoiceLineRead extends TaxInvoiceLineCreate {
@@ -839,9 +846,36 @@ export interface TaxInputLineCreate {
   unit_price: number
   quantity: number
   discount: number
+  dpp?: number | null
   use_dpp_other: boolean
+  dpp_other?: number | null
   ppn_rate_percent: number
+  ppn?: number | null
   ppnbm_rate_percent: number
+  ppnbm?: number | null
+}
+
+export interface TaxInputBroadcastCreate {
+  class_id: number
+  is_advance_payment: boolean
+  is_settlement: boolean
+  transaction_code: string
+  invoice_date: string
+  invoice_kind: TaxInvoiceKind
+  tax_month: number
+  tax_year: number
+  reference?: string | null
+  seller_npwp?: string | null
+  seller_name: string
+  seller_address?: string | null
+  seller_idtku?: string | null
+  lines: TaxInputLineCreate[]
+}
+
+export interface TaxInputBroadcastResult {
+  sent: number
+  class_id: number
+  invoice_ids: number[]
 }
 
 export interface TaxInputLineRead extends TaxInputLineCreate {

@@ -5,7 +5,6 @@ import type {
   Bp21TaxFacility,
   Bp21TaxNature,
   SchoolClass,
-  TarifProgresifPasal17,
   TierPtkp
 } from '~/types/api'
 
@@ -35,13 +34,6 @@ const loadError = ref<string | null>(null)
 const facilityOptions = bupotFacilityChoices
 
 const documentTypeOptions = bupotDocumentTypes
-
-const terCategoryOptions: { label: string, value: string | undefined }[] = [
-  { label: 'Tanpa TER (progresif / Desember)', value: undefined },
-  { label: 'TER A — TK/0, TK/1, K/0 (SIM-TER)', value: 'A' },
-  { label: 'TER B — TK/2, TK/3, K/1, K/2 (SIM-TER)', value: 'B' },
-  { label: 'TER C — K/3 (SIM-TER)', value: 'C' }
-]
 
 const { data: classes } = useAsyncData(
   'siswa-bp21-create-classes',
@@ -136,32 +128,27 @@ const { data: tariffData } = useAsyncData(
   'siswa-bp21-create-tarif',
   async () => {
     const query = `tahun_pajak=${tariffYear.value}&is_active=true&size=100`
-    const [ptkp, brackets] = await Promise.all([
-      apiFetch<TierPtkp[]>(`/api/v1/tarif-pajak/ptkp?${query}`),
-      apiFetch<TarifProgresifPasal17[]>(`/api/v1/tarif-pajak/progresif?${query}`)
-    ])
-    return { ptkp, brackets }
+    const ptkp = await apiFetch<TierPtkp[]>(`/api/v1/tarif-pajak/ptkp?${query}`)
+    return { ptkp }
   },
   {
     watch: [tariffYear],
-    default: () => ({ ptkp: [] as TierPtkp[], brackets: [] as TarifProgresifPasal17[] })
+    default: () => ({ ptkp: [] as TierPtkp[] })
   }
 )
 
 const ptkpOptions = computed(() => {
   const items = tariffData.value.ptkp.map(item => item.status_kode)
-  return items.length ? items : ['TK/0', 'TK/1', 'K/0', 'K/1', 'K/2', 'K/3']
+  return items.length ? items : ['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3']
 })
 
 const saving = ref(false)
 const submitIntent = ref<'draft' | 'issue'>('draft')
 const rincianPPh = computed(() => {
   const bruto = Number(formState.gross_income || 0)
-  if (!bruto) return 'Isi penghasilan bruto untuk melihat rincian hitung.'
+  if (!bruto) return 'Isi penghasilan bruto & tarif manual untuk melihat rincian hitung.'
   if (formState.tax_facility === 'skb' || formState.tax_facility === 'rate_0') return `Bruto Rp ${formatCurrency(bruto)} × fasilitas SKB/Tarif 0% = Rp 0`
-  const ter = terPreview()
-  if (ter !== null) return `Bruto Rp ${formatCurrency(bruto)} × TER ${formState.ter_category} = Rp ${formatCurrency(ter)}`
-  return `Bruto Rp ${formatCurrency(bruto)} → PPh Rp ${formatCurrency(calculatedIncomeTax.value)} (${calculationMethodLabel.value})`
+  return `DPP Rp ${formatCurrency(dppAmount.value)} × ${Number(formState.rate_percent || 0)}% = Rp ${formatCurrency(calculatedIncomeTax.value)}`
 })
 
 const submitError = ref<string | null>(null)
@@ -176,57 +163,13 @@ const dppAmount = computed(() =>
   Math.round(Number(formState.gross_income || 0) * Number(formState.dpp_percent || 0) / 100)
 )
 
-function taxByBasisPoints(amount: number, basisPoints: number) {
-  return Math.round(amount * basisPoints / 10000)
-}
-
-function progressiveBp21Preview() {
-  if (formState.tax_nature !== 'non_final' || !formState.ptkp_status) return null
-  const ptkp = tariffData.value.ptkp.find(item => item.status_kode === formState.ptkp_status)
-  const brackets = tariffData.value.brackets
-  if (!ptkp || !brackets.length) return null
-
-  const pkp = Math.max(0, Number(formState.gross_income || 0) * 12 - ptkp.jumlah_ptkp)
-  let annualTax = 0
-  for (const bracket of brackets) {
-    if (pkp <= bracket.batas_bawah) continue
-    const upper = bracket.batas_atas ?? pkp
-    const chunk = Math.min(pkp, upper) - bracket.batas_bawah
-    if (chunk > 0) annualTax += taxByBasisPoints(chunk, bracket.persentase_basis_points)
-  }
-  return Math.floor(annualTax / 12)
-}
-
-function terPreview(): number | null {
-  if (!formState.ter_category || formState.tax_nature !== 'non_final') return null
-  if (Number(formState.tax_month) === 12) return null
-  const gross = Number(formState.gross_income || 0)
-  const table: Record<string, [number | null, number][]> = {
-    A: [[5000000, 0], [10000000, 100], [20000000, 200], [null, 300]],
-    B: [[5000000, 0], [10000000, 50], [20000000, 150], [null, 250]],
-    C: [[5000000, 0], [10000000, 0], [20000000, 100], [null, 200]]
-  }
-  const rows = table[formState.ter_category]
-  if (!rows) return null
-  for (const [upper, bp] of rows) {
-    if (upper === null || gross <= upper) return Math.round(gross * bp / 10000)
-  }
-  return null
-}
-
 const calculationMethodLabel = computed(() => {
   if (formState.tax_facility === 'skb' || formState.tax_facility === 'rate_0') return 'Nol (SKB / Tarif 0%)'
-  if (terPreview() !== null) return 'SIM-TER Jan–Nov (disederhanakan)'
-  if (progressiveBp21Preview() !== null) return Number(formState.tax_month) === 12 ? 'Progresif Desember' : 'Progresif'
-  return 'Tarif flat objek'
+  return 'Tarif manual objek pajak'
 })
 
 const calculatedIncomeTax = computed(() => {
   if (formState.tax_facility === 'skb' || formState.tax_facility === 'rate_0') return 0
-  const ter = terPreview()
-  if (ter !== null) return ter
-  const progressiveTax = progressiveBp21Preview()
-  if (progressiveTax !== null) return progressiveTax
   return Math.round(dppAmount.value * Number(formState.rate_percent || 0) / 100)
 })
 
@@ -415,10 +358,6 @@ async function onSubmit() {
             <USelect v-model="formState.ptkp_status" :items="ptkpOptions" class="w-full" />
           </UFormField>
 
-          <UFormField name="ter_category" label="Kategori SIM-TER (Jan–Nov)" description="Wajib untuk Masa Jan–Nov; kosongkan hanya untuk Desember (progresif)">
-            <USelect v-model="formState.ter_category" :items="terCategoryOptions" placeholder="Tanpa TER" class="w-full" />
-          </UFormField>
-
           <UFormField name="tax_facility" label="Fasilitas Pajak yang Dimiliki oleh Penerima Penghasilan" required>
             <USelect v-model="formState.tax_facility" :items="facilityOptions" class="w-full" />
           </UFormField>
@@ -469,8 +408,8 @@ async function onSubmit() {
             <UInput v-model="formState.dpp_percent" type="number" class="w-full" />
           </UFormField>
 
-          <UFormField name="rate_percent" label="Tarif (%)" required>
-            <UInput v-model="formState.rate_percent" type="number" disabled class="w-full" />
+          <UFormField name="rate_percent" label="Tarif (%)" description="Isi tarif manual sesuai Nama Objek Pajak yang dipilih" required>
+            <UInput v-model.number="formState.rate_percent" type="number" min="0" max="100" step="0.01" class="w-full" />
           </UFormField>
 
           <UFormField name="income_tax" label="Pajak Penghasilan (Rp)" :description="rincianPPh" required>

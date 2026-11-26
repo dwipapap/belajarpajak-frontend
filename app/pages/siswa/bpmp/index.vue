@@ -344,6 +344,8 @@ function closeImport() {
       <strong>BPMP - Bukti Pemotongan Bulanan Pegawai Tetap</strong>
     </div>
 
+    <SiswaGuruExamplesCard module="bpmp" label="BPMP" />
+
     <div class="bupot-shell">
       <aside class="bupot-side">
         <div class="bupot-side__identity">

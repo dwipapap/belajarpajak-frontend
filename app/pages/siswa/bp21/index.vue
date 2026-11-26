@@ -258,6 +258,8 @@ function closeImport() {
       <strong>BP 21 - Bukti Pemotongan Selain Pegawai Tetap</strong>
     </div>
 
+    <SiswaGuruExamplesCard module="bp21" label="BP21" />
+
     <div class="bupot-shell">
       <aside class="bupot-side">
         <div class="bupot-side__identity">

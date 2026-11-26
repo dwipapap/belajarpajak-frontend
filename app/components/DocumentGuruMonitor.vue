@@ -59,6 +59,8 @@ const props = withDefaults(
      * carries an origin — pass true there.
      */
     showOrigin?: boolean
+    /** Exclude guru's own self-practice slips from student monitoring. */
+    excludeGuru?: boolean
   }>(),
   {
     apiBase: undefined,
@@ -80,7 +82,8 @@ const props = withDefaults(
       body: { invalid_reason: 'Ditandai tidak valid oleh guru saat review.' }
     }),
     sptFlag: true,
-    showOrigin: false
+    showOrigin: false,
+    excludeGuru: false
   }
 )
 
@@ -164,6 +167,7 @@ const { data: slipList, status: listStatus, refresh: refreshList } = useAsyncDat
     if (activeStatus.value !== 'all') query.set('status', activeStatus.value)
     if (selectedClassId.value !== undefined) query.set('class_id', String(selectedClassId.value))
     if (searchQuery.value) query.set('q', searchQuery.value)
+    if (props.excludeGuru) query.set('exclude_guru', 'true')
     return apiFetch<Paginated<DocumentRow>>(`${apiBase.value}?${query.toString()}`)
   },
   { watch: [activeStatus, selectedClassId, searchQuery, page] }

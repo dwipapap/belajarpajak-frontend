@@ -78,7 +78,8 @@ const formState = reactive({
   tax_nature: 'non_final' as BpmpTaxNature,
   gross_income: 0,
   dpp_percent: 100,
-  rate_percent: 5,
+  rate_percent: 0,
+  income_tax: 0,
   kap_kjs: '',
   document_type: 'Bukti Pembayaran',
   document_number: '',
@@ -111,6 +112,7 @@ if (editId.value !== undefined) {
         gross_income: existing.value.gross_income,
         dpp_percent: existing.value.dpp_percent,
         rate_percent: existing.value.rate_percent,
+        income_tax: existing.value.income_tax,
         kap_kjs: existing.value.kap_kjs ?? '',
         document_type: existing.value.document_type ?? 'Bukti Pembayaran',
         document_number: existing.value.document_number ?? '',
@@ -134,15 +136,7 @@ const { items: taxObjectItems, loading: taxObjectLoading, natureLabel } = useObj
   () => '9'
 )
 
-const dppAmount = computed(() =>
-  Math.round(Number(formState.gross_income || 0) * Number(formState.dpp_percent || 0) / 100)
-)
-
 const terCategory = computed(() => terCategoryByPtkp[formState.ptkp_status] ?? '-')
-
-const calculatedIncomeTax = computed(() =>
-  Math.round(dppAmount.value * Number(formState.rate_percent) / 100)
-)
 
 function buildPayload(): BpmpCreate {
   return {
@@ -160,6 +154,7 @@ function buildPayload(): BpmpCreate {
     gross_income: Number(formState.gross_income),
     dpp_percent: Number(formState.dpp_percent),
     rate_percent: Number(formState.rate_percent),
+    income_tax: Math.max(0, Math.round(Number(formState.income_tax || 0))),
     kap_kjs: formState.kap_kjs || null,
     document_type: formState.document_type || null,
     document_number: formState.document_number || null,
@@ -350,12 +345,12 @@ async function onSubmit() {
             <UInput v-model="formState.dpp_percent" type="number" class="w-full" />
           </UFormField>
 
-          <UFormField name="rate_percent" label="Tarif (%)" required>
-            <UInput v-model="formState.rate_percent" type="number" disabled class="w-full" />
+          <UFormField name="rate_percent" label="Tarif (%)" description="Hitung dan isi tarif (%) secara manual" required>
+            <UInput v-model.number="formState.rate_percent" type="number" min="0" max="100" step="0.01" class="w-full" />
           </UFormField>
 
-          <UFormField name="income_tax" label="Pajak Penghasilan (Rp)" required>
-            <UInput :model-value="formatCurrency(calculatedIncomeTax)" disabled class="w-full" />
+          <UFormField name="income_tax" label="Pajak Penghasilan (Rp)" description="Hitung dan isi nominal PPh (Rp) secara manual" required>
+            <UInput v-model.number="formState.income_tax" type="number" min="0" class="w-full" />
           </UFormField>
 
           <UFormField name="kap_kjs" label="KAP" required>

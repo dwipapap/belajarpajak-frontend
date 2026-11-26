@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClassDetail, SchoolClass, TaxInvoiceLineCreate, TaxInvoiceRead } from '~/types/api'
+import type { SchoolClass, TaxInvoiceLineCreate, TaxInvoiceRead } from '~/types/api'
 
 const props = defineProps<{
   /** Present when editing an existing draft; absent when creating. */
@@ -49,32 +49,8 @@ const formState = reactive({
   buyer_name: '',
   buyer_address: '',
   buyer_idtku: '000000',
-  buyer_email: '',
-  buyer_siswa_id: undefined as number | undefined
+  buyer_email: ''
 })
-
-/** Classmates of the chosen class (excluding self) for the buyer select (opsi A).
- * Declared after formState: the immediate watcher reads formState.class_id. */
-const classmates = ref<ClassDetail['students']>([])
-watch(() => formState.class_id, async (classId) => {
-  classmates.value = []
-  if (!classId) return
-  try {
-    const detail = await apiFetch<ClassDetail>(`/api/v1/classes/${classId}`)
-    const selfId = auth.user.value?.id
-    classmates.value = (detail.students ?? []).filter(student => student.id !== selfId)
-  } catch {
-    classmates.value = []
-  }
-}, { immediate: true })
-
-const buyerSiswaOptions = computed(() => [
-  { label: 'Bukan peserta kelas (isi manual)', value: undefined as number | undefined },
-  ...classmates.value.map(student => ({
-    label: `${student.full_name} (${student.username ?? student.email})`,
-    value: student.id
-  }))
-])
 
 const lines = ref<TaxInvoiceLineCreate[]>([])
 const selectedLines = ref(new Set<number>())
@@ -124,26 +100,30 @@ const buyerIdentityLabel = computed(() => ({
   identitas_lain: 'Nomor Identitas Lain'
 }[formState.buyer_identity_type]))
 
-/** Picking a classmate buyer fills Nama like a known NPWP does in the reference portal. */
-watch(() => formState.buyer_siswa_id, (id) => {
-  const student = classmates.value.find(item => item.id === id)
-  if (student && !formState.buyer_name) formState.buyer_name = student.full_name
-})
-
 const needsDocumentNumber = computed(() =>
   DOCUMENT_NUMBER_IDENTITIES.includes(formState.buyer_identity_type)
 )
 
 const dppOtherForced = computed(() => DPP_OTHER_CODES.includes(formState.transaction_code))
 
-/** Line figures shown in the table, mirroring the backend engine. */
+/** Line figures shown in the table — respect manual DPP/PPN/PPnBM values entered by the student. */
 const calculatedLines = computed(() =>
-  lines.value.map(line =>
-    calculateLine({
+  lines.value.map((line) => {
+    const useDppOther = dppOtherForced.value ? true : line.use_dpp_other
+    const auto = calculateLine({
       ...line,
-      use_dpp_other: dppOtherForced.value ? true : line.use_dpp_other
+      use_dpp_other: useDppOther
     })
-  )
+    return {
+      total_price: auto.total_price,
+      dpp: line.dpp !== undefined && line.dpp !== null ? Number(line.dpp) : auto.dpp,
+      dpp_other: useDppOther
+        ? (line.dpp_other !== undefined && line.dpp_other !== null ? Number(line.dpp_other) : auto.dpp_other)
+        : 0,
+      ppn: line.ppn !== undefined && line.ppn !== null ? Number(line.ppn) : auto.ppn,
+      ppnbm: line.ppnbm !== undefined && line.ppnbm !== null ? Number(line.ppnbm) : auto.ppnbm
+    }
+  })
 )
 
 const totals = computed(() =>
@@ -160,7 +140,7 @@ const totals = computed(() =>
 )
 
 const showDppOther = computed(() => calculatedLines.value.some(item => item.dpp_other > 0))
-const showPpnbm = computed(() => lines.value.some(line => Number(line.ppnbm_rate_percent) > 0))
+const showPpnbm = computed(() => lines.value.some(line => Number(line.ppnbm_rate_percent) > 0 || Number(line.ppnbm || 0) > 0))
 const tableColumnCount = computed(() => 13 + Number(showDppOther.value) + Number(showPpnbm.value))
 
 const totalDiscount = computed(() =>
@@ -195,8 +175,7 @@ if (isEdit.value) {
       buyer_name: invoice.value.buyer_name,
       buyer_address: invoice.value.buyer_address ?? '',
       buyer_idtku: invoice.value.buyer_idtku ?? '',
-      buyer_email: invoice.value.buyer_email ?? '',
-      buyer_siswa_id: invoice.value.buyer_siswa_id ?? undefined
+      buyer_email: invoice.value.buyer_email ?? ''
     })
     lines.value = invoice.value.lines.map(line => ({
       line_type: line.line_type,
@@ -206,9 +185,13 @@ if (isEdit.value) {
       unit_price: line.unit_price,
       quantity: line.quantity,
       discount: line.discount,
+      dpp: line.dpp,
       use_dpp_other: line.use_dpp_other,
+      dpp_other: line.dpp_other,
       ppn_rate_percent: line.ppn_rate_percent,
-      ppnbm_rate_percent: line.ppnbm_rate_percent
+      ppn: line.ppn,
+      ppnbm_rate_percent: line.ppnbm_rate_percent,
+      ppnbm: line.ppnbm
     }))
   }
 }
@@ -269,7 +252,6 @@ function buildPayload() {
     buyer_address: formState.buyer_address || null,
     buyer_idtku: formState.buyer_idtku || null,
     buyer_email: formState.buyer_email || null,
-    buyer_siswa_id: formState.buyer_siswa_id ?? null,
     lines: lines.value
   }
 }
@@ -493,10 +475,6 @@ async function confirmSign(payload: { signer_name?: string; kode_otorisasi: stri
           Informasi Pembeli
         </button>
         <div v-if="openSections.buyer" class="bupot-grid">
-          <UFormField name="buyer_siswa_id" label="Pembeli adalah peserta kelas" description="Faktur akan muncul di menu Pajak Masukan teman Anda setelah di-upload.">
-            <USelect v-model="formState.buyer_siswa_id" :items="buyerSiswaOptions" placeholder="Pilih teman sekelas (opsional)" class="w-full" />
-          </UFormField>
-
           <UFormField name="buyer_identity_number" :label="buyerIdentityLabel" required>
             <UInput v-model="formState.buyer_identity_number" class="w-full" />
           </UFormField>
@@ -674,6 +652,7 @@ async function confirmSign(payload: { signer_name?: string; kode_otorisasi: stri
       v-model:open="modalOpen"
       :line="editingLine"
       :transaction-code="formState.transaction_code"
+      :manual-tax="true"
       @save="saveLine"
     />
 

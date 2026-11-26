@@ -552,11 +552,13 @@ async function onLogout() {
           class="app-shell__nav"
           :ui="{
             root: 'w-full',
-            list: 'w-full justify-between gap-0.5 min-[1500px]:gap-2',
+            list: 'w-full flex-wrap justify-between gap-0.5 min-[1500px]:gap-2',
             item: 'min-w-max',
             link: 'h-11 px-2.5 min-[1500px]:px-5 text-[0.86rem] min-[1500px]:text-[0.92rem] font-semibold rounded-lg text-default items-center gap-1.5',
             linkLeadingIcon: 'size-5 text-default self-center',
-            linkTrailingIcon: 'size-4 text-default self-center'
+            linkTrailingIcon: 'size-4 text-default self-center',
+            viewportWrapper: 'z-50',
+            content: 'z-50'
           }"
         />
       </div>
@@ -747,8 +749,7 @@ async function onLogout() {
 
 .app-shell__menubar {
   padding: 0.42rem 1rem 0.33rem;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: visible;
 }
 
 .app-shell__nav {

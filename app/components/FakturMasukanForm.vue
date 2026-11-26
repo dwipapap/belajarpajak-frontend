@@ -183,7 +183,7 @@ async function onSubmit() {
 
       <UAlert v-if="submitError" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="submitError" />
       <UAlert color="info" variant="subtle" icon="i-lucide-info" title="Simpan Konsep menyimpan draf yang masih bisa diubah; dokumen masuk ke Belum Dikreditkan." />
-      <UAlert v-if="!isEdit" color="neutral" variant="subtle" icon="i-lucide-files" title="Formulir ini untuk Dokumen Lain (mis. PIB atau dokumen yang dipersamakan). Faktur dari teman sekelas muncul otomatis di Pajak Masukan — tidak perlu dibuat manual." />
+      <UAlert v-if="!isEdit" color="neutral" variant="subtle" icon="i-lucide-files" title="Formulir ini untuk Dokumen Lain (mis. PIB atau dokumen yang dipersamakan). Faktur Pajak Masukan kelas dikirim langsung oleh Guru." />
 
       <!-- Dokumen Transaksi -->
       <section class="faktur-section">

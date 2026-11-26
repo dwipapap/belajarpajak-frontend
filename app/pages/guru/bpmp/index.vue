@@ -3,5 +3,5 @@ definePageMeta({ middleware: 'role', roles: ['guru'] })
 </script>
 
 <template>
-  <DocumentGuruMonitor module="bpmp" />
+  <GuruPph21PracticePanel module="bpmp" label="BPMP" />
 </template>
