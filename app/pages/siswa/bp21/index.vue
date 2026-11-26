@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import type {
-  Bp21BulkIssueResult,
   Bp21ImportResult,
   Bp21ListResponse,
   Bp21Read,
@@ -51,6 +50,7 @@ const { data: bp21List, status: listStatus, refresh: refreshList } = useAsyncDat
 
 const selectedIds = ref(new Set<number>())
 const { cancelling, cancelSelected } = useBupotBulkCancel('bp21', selectedIds, () => refreshAll())
+const { signOpen, issuing, issueSlip, issueSelected, confirmSign } = useBupotIssue('bp21', 'BP21', selectedIds, activeStatus, () => refreshAll())
 
 watch([activeStatus, filterMonth, filterYear, filterFacility, filterSptFlag], () => {
   page.value = 1
@@ -89,43 +89,6 @@ const columns = computed<TableColumn<Bp21Read>[]>(() => [
   { id: 'actions' }
 ])
 
-async function issueSlip(slip: Bp21Read) {
-  pendingSlip.value = slip
-  signerName.value = auth.user.value?.full_name || ''
-  kodeOtorisasi.value = ''
-  showIssueModal.value = true
-}
-
-async function confirmIssue() {
-  if (!pendingSlip.value) return
-  issuing.value = true
-  try {
-    await apiFetch<Bp21Read>(`/api/v1/bp21/${pendingSlip.value.id}/issue`, {
-      method: 'POST',
-      body: { signer_name: signerName.value || undefined, kode_otorisasi: kodeOtorisasi.value || undefined }
-    })
-    toast.add({
-      title: 'BP21 diterbitkan',
-      description: `BPE-SIM dibuat untuk ${pendingSlip.value.recipient_name}.`,
-      color: 'success',
-      icon: 'i-lucide-check-circle'
-    })
-    showIssueModal.value = false
-    pendingSlip.value = null
-    activeStatus.value = 'issued' as typeof activeStatus.value
-    await Promise.all([refreshList(), refreshSummary()])
-  } catch (error) {
-    toast.add({
-      title: 'Gagal menerbitkan BP21',
-      description: apiErrorMessage(error),
-      color: 'error',
-      icon: 'i-lucide-circle-alert'
-    })
-  } finally {
-    issuing.value = false
-  }
-}
-
 async function downloadPdf(slip: Bp21Read) {
   try {
     const blob = await apiFetch<Blob>(`/api/v1/bp21/${slip.id}/pdf`, { responseType: 'blob' } as never)
@@ -140,12 +103,6 @@ async function downloadPdf(slip: Bp21Read) {
     })
   }
 }
-
-const showIssueModal = ref(false)
-const issuing = ref(false)
-const pendingSlip = ref<Bp21Read | null>(null)
-const signerName = ref('')
-const kodeOtorisasi = ref('')
 
 async function refreshAll() {
   await Promise.all([refreshList(), refreshSummary()])
@@ -178,32 +135,6 @@ async function deleteSelected() {
     icon: 'i-lucide-trash-2'
   })
   await refreshAll()
-}
-
-async function issueSelected() {
-  const ids = [...selectedIds.value]
-  if (!ids.length) return
-  try {
-    const result = await apiFetch<Bp21BulkIssueResult>('/api/v1/bp21/bulk-issue', {
-      method: 'POST',
-      body: { ids }
-    })
-    toast.add({
-      title: `${result.issued} BP21 diterbitkan`,
-      description: result.failed ? `${result.failed} gagal diterbitkan.` : undefined,
-      color: result.failed ? 'warning' : 'success',
-      icon: 'i-lucide-send'
-    })
-    activeStatus.value = 'issued' as typeof activeStatus.value
-    await refreshAll()
-  } catch (error) {
-    toast.add({
-      title: 'Terbitkan massal gagal',
-      description: apiErrorMessage(error),
-      color: 'error',
-      icon: 'i-lucide-circle-alert'
-    })
-  }
 }
 
 // --- Unduhan (Monitoring / Bulk Process / templat) ------------------------
@@ -597,23 +528,7 @@ function closeImport() {
       </template>
     </UModal>
 
-    <UModal v-model:open="showIssueModal" title="Terbitkan BP21 (simulasi TTE)">
-      <template #body>
-        <p class="text-sm text-muted mb-3">
-          Penandatangan simulasi + Kode Otorisasi simulasi (min 6 karakter). Bukan TTE resmi.
-        </p>
-        <UFormField name="signer_name" label="Nama penandatangan" required>
-          <UInput v-model="signerName" class="w-full" />
-        </UFormField>
-        <UFormField name="kode_otorisasi" label="Kode Otorisasi (simulasi)" required class="mt-3">
-          <UInput v-model="kodeOtorisasi" type="password" placeholder="min 6 karakter" class="w-full" />
-        </UFormField>
-      </template>
-      <template #footer>
-        <UButton color="neutral" variant="ghost" label="Batal" @click="() => { showIssueModal = false }" />
-        <UButton label="Terbitkan + Tanda tangani" icon="i-lucide-pen-line" :loading="issuing" @click="confirmIssue" />
-      </template>
-    </UModal>
+    <DocumentSignModal v-model:open="signOpen" :loading="issuing" @confirm="confirmSign" />
   </div>
 </template>
 
