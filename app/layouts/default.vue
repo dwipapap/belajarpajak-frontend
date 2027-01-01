@@ -197,6 +197,12 @@ const moduleItems = computed<NavigationMenuItem[]>(() => {
           active: route.path.includes('/siswa/spt') || route.path.includes('/guru/spt'),
           children: [
             { label: 'Surat Pemberitahuan (SPT)', icon: 'i-lucide-file-spreadsheet', to: modulePath('spt') },
+            ...(has('spt_tahunan_op')
+              ? [{ label: 'SPT Tahunan PPh Orang Pribadi', icon: 'i-lucide-user-check', to: `${modulePath('spt')}?type=pph_op_tahunan` }]
+              : []),
+            ...(has('spt_tahunan_badan')
+              ? [{ label: 'SPT Tahunan PPh Badan', icon: 'i-lucide-building-2', to: `${modulePath('spt')}?type=pph_badan_tahunan` }]
+              : []),
             { label: 'Formulir Pajak', icon: 'i-lucide-clipboard-pen', disabled: true, badge: 'Segera hadir' },
             { label: 'Pencatatan', icon: 'i-lucide-book-text', disabled: true, badge: 'Segera hadir' },
             { label: 'Dasbor Kompensasi', icon: 'i-lucide-layout-dashboard', disabled: true, badge: 'Segera hadir' },

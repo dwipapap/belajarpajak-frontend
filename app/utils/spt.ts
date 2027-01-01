@@ -30,7 +30,9 @@ export const sptTypeLabel = {
   ppn: 'SPT Masa PPN',
   pph_unifikasi: 'SPT Masa PPh Unifikasi',
   pph_21_26: 'SPT Masa PPh 21/26',
-  pph21_26: 'SPT Masa PPh 21/26'
+  pph21_26: 'SPT Masa PPh 21/26',
+  pph_op_tahunan: 'SPT Tahunan PPh Orang Pribadi',
+  pph_badan_tahunan: 'SPT Tahunan PPh Badan'
 } satisfies Record<TaxReturnType, string>
 
 export const sptKindLabel = {
@@ -112,7 +114,9 @@ export const sptDocumentTitle = {
   ppn: 'SURAT PEMBERITAHUAN MASA PAJAK PERTAMBAHAN NILAI (SPT MASA PPN)',
   pph_unifikasi: 'SPT MASA PPH UNIFIKASI',
   pph_21_26: 'SPT MASA PPH 21/26',
-  pph21_26: 'SPT MASA PPH 21/26'
+  pph21_26: 'SPT MASA PPH 21/26',
+  pph_op_tahunan: 'SURAT PEMBERITAHUAN TAHUNAN PPh WAJIB PAJAK ORANG PRIBADI (PER-11/PJ/2025)',
+  pph_badan_tahunan: 'SURAT PEMBERITAHUAN TAHUNAN PPh WAJIB PAJAK BADAN (PER-11/PJ/2025)'
 } satisfies Record<TaxReturnType, string>
 
 /** Masa berlaku billing simulasi (PENG-4/PJ/2025: 14×24 jam). Tanpa cron — murni label. */
@@ -138,7 +142,10 @@ export const mandiriKjsOptions: { label: string, value: string }[] = [
   { label: '411124-100 — PPh 23', value: '411124-100' },
   { label: '411127-110 — PPh 26', value: '411127-110' },
   { label: '411128-100 — PPh Final 4(2)', value: '411128-100' },
-  { label: '411122-100 — PPh 22', value: '411122-100' }
+  { label: '411128-420 — PPh Final UMKM 0,5% (PP 55/2022)', value: '411128-420' },
+  { label: '411122-100 — PPh 22', value: '411122-100' },
+  { label: '411125-100 — Angsuran PPh Pasal 25 Orang Pribadi', value: '411125-100' },
+  { label: '411126-100 — Angsuran PPh Pasal 25 Badan', value: '411126-100' }
 ]
 
 /** Kanal pembayaran billing simulasi (POST /billings/{id}/pay body {kanal}). */

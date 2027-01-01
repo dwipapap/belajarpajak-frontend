@@ -236,7 +236,7 @@ const monitorGroups = computed(() => {
                   <td class="is-num">
                     <span :class="s.spt_reported ? 'dash-cell-count' : 'dash-cell-zero'">{{ s.spt_reported || '-' }}</span>
                     <div v-if="s.spt_reported" class="text-xs dash-muted">
-                      {{ [s.spt_ppn && `PPN ${s.spt_ppn}`, s.spt_pph_unifikasi && `Unif. ${s.spt_pph_unifikasi}`, s.spt_pph_21_26 && `21/26 ${s.spt_pph_21_26}`].filter(Boolean).join(' · ') }}
+                      {{ [s.spt_ppn && `PPN ${s.spt_ppn}`, s.spt_pph_unifikasi && `Unif. ${s.spt_pph_unifikasi}`, s.spt_pph_21_26 && `21/26 ${s.spt_pph_21_26}`, s.spt_tahunan_op && `OP ${s.spt_tahunan_op}`, s.spt_tahunan_badan && `Badan ${s.spt_tahunan_badan}`].filter(Boolean).join(' · ') }}
                     </div>
                   </td>
                   <td class="is-num"><span :class="s.billing_paid ? 'dash-cell-count' : 'dash-cell-zero'">{{ s.billing_paid || '-' }}</span></td>

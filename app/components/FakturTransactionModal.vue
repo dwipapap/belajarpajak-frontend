@@ -43,12 +43,14 @@ function emptyLine(): LineFormState {
 }
 
 const formState = reactive<LineFormState>(emptyLine())
+const hydrating = ref(false)
 
 /** DPP Nilai Lain is not a choice for kode transaksi 04/05 — the backend forces it. */
 const dppOtherLocked = computed(() => DPP_OTHER_CODES.includes(props.transactionCode ?? ''))
 
-watch(open, (isOpen) => {
+watch(open, async (isOpen) => {
   if (!isOpen) return
+  hydrating.value = true
   if (props.line) {
     const calc = calculateLine(props.line)
     Object.assign(formState, {
@@ -63,6 +65,8 @@ watch(open, (isOpen) => {
     Object.assign(formState, emptyLine())
   }
   if (dppOtherLocked.value) formState.use_dpp_other = true
+  await nextTick()
+  hydrating.value = false
 })
 
 watch(dppOtherLocked, (locked) => {
@@ -79,15 +83,36 @@ const calculated = computed(() => calculateLine(formState))
 
 /** Searchable Kode Barang/Jasa, filtered by the chosen Tipe. */
 const itemCodes = ref<Record<TaxInvoiceLineType, ItemCodeOption[]>>({ barang: [], jasa: [] })
+const loadingCodes = ref(true)
+const isCodesEmpty = computed(() =>
+  itemCodes.value.barang.length === 0 && itemCodes.value.jasa.length === 0
+)
 onMounted(async () => {
-  itemCodes.value = await loadItemCodeOptions()
+  try {
+    itemCodes.value = await loadItemCodeOptions()
+  } finally {
+    loadingCodes.value = false
+  }
 })
 const codeItems = computed(() => itemCodes.value[formState.line_type])
 
-// Switching Tipe invalidates a code picked from the other list; fall back to 000000.
-watch(() => formState.line_type, () => {
-  if (!codeItems.value.some(item => item.value === formState.item_code)) {
+/** Official Satuan list for the active line type, keeping a legacy saved unit visible while editing. */
+const availableUnitOptions = computed(() => {
+  const base = unitOptionsByType[formState.line_type]
+  if (formState.unit && !base.includes(formState.unit)) {
+    return [formState.unit, ...base]
+  }
+  return base
+})
+
+// Switching Tipe invalidates a code or unit picked from the other list.
+watch(() => formState.line_type, (newType) => {
+  if (hydrating.value) return
+  if (!isCodesEmpty.value && !codeItems.value.some(item => item.value === formState.item_code)) {
     formState.item_code = GENERAL_ITEM_CODE
+  }
+  if (!unitOptionsByType[newType].includes(formState.unit)) {
+    formState.unit = newType === 'barang' ? 'Unit' : 'Bulan'
   }
 })
 
@@ -153,16 +178,19 @@ function onSubmit() {
               color="neutral"
               variant="soft"
               size="xs"
+              :disabled="isCodesEmpty"
               @click="downloadCodes"
             />
           </div>
 
-          <div class="grid gap-3 sm:grid-cols-3">
-            <UFormField name="item_code" label="Kode">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField name="item_code" label="Kode" class="sm:col-span-2">
               <USelectMenu
                 v-model="formState.item_code"
                 :items="codeItems"
                 value-key="value"
+                :virtualize="{ estimateSize: 40 }"
+                :loading="loadingCodes"
                 placeholder="Pilih kode"
                 search-input-placeholder="Cari kode atau nama..."
                 class="w-full"
@@ -174,7 +202,12 @@ function onSubmit() {
             </UFormField>
 
             <UFormField name="unit" label="Satuan" required>
-              <USelectMenu v-model="formState.unit" :items="unitOptions" placeholder="Pilih satuan" class="w-full" />
+              <USelectMenu
+                v-model="formState.unit"
+                :items="availableUnitOptions"
+                placeholder="Pilih satuan"
+                class="w-full"
+              />
             </UFormField>
           </div>
         </section>

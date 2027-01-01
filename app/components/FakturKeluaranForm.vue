@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SchoolClass, TaxInvoiceLineCreate, TaxInvoiceRead } from '~/types/api'
+import type { FacilityCodeCatalog, ItemCodeOption } from '~/utils/faktur'
 
 const props = defineProps<{
   /** Present when editing an existing draft; absent when creating. */
@@ -33,6 +34,8 @@ const formState = reactive({
   is_settlement: false,
   invoice_number: '' as string,
   transaction_code: '01',
+  additional_info_code: '',
+  facility_stamp_code: '',
   invoice_date: today,
   invoice_kind: 'normal' as TaxInvoiceRead['invoice_kind'],
   tax_month: new Date().getMonth() + 1,
@@ -106,6 +109,39 @@ const needsDocumentNumber = computed(() =>
 
 const dppOtherForced = computed(() => DPP_OTHER_CODES.includes(formState.transaction_code))
 
+const facilityCodes = ref<FacilityCodeCatalog | null>(null)
+const loadingFacilityCodes = ref(false)
+const activeFacilityKey = computed<'07' | '08' | null>(() =>
+  formState.transaction_code === '07' || formState.transaction_code === '08'
+    ? formState.transaction_code
+    : null
+)
+const isFacilityCode = computed(() => activeFacilityKey.value !== null)
+const additionalInfoOptions = computed<ItemCodeOption[]>(() =>
+  activeFacilityKey.value && facilityCodes.value
+    ? facilityCodes.value[activeFacilityKey.value].additional_info
+    : []
+)
+const facilityStampOptions = computed<ItemCodeOption[]>(() =>
+  activeFacilityKey.value && facilityCodes.value
+    ? facilityCodes.value[activeFacilityKey.value].facility_stamp
+    : []
+)
+
+async function ensureFacilityOptions() {
+  if (facilityCodes.value || loadingFacilityCodes.value) return
+  loadingFacilityCodes.value = true
+  try {
+    facilityCodes.value = await loadFacilityOptions()
+  } finally {
+    loadingFacilityCodes.value = false
+  }
+}
+
+onMounted(() => {
+  if (isFacilityCode.value) void ensureFacilityOptions()
+})
+
 /** Line figures shown in the table — respect manual DPP/PPN/PPnBM values entered by the student. */
 const calculatedLines = computed(() =>
   lines.value.map((line) => {
@@ -159,6 +195,8 @@ if (isEdit.value) {
       is_settlement: invoice.value.is_settlement,
       invoice_number: invoice.value.invoice_number ?? '',
       transaction_code: invoice.value.transaction_code,
+      additional_info_code: invoice.value.additional_info_code ?? '',
+      facility_stamp_code: invoice.value.facility_stamp_code ?? '',
       invoice_date: invoice.value.invoice_date,
       invoice_kind: invoice.value.invoice_kind,
       tax_month: invoice.value.tax_month,
@@ -195,6 +233,19 @@ if (isEdit.value) {
     }))
   }
 }
+
+watch(
+  () => formState.transaction_code,
+  (next, prev) => {
+    if (next !== prev) {
+      formState.additional_info_code = ''
+      formState.facility_stamp_code = ''
+    }
+    if (next === '07' || next === '08') {
+      void ensureFacilityOptions()
+    }
+  }
+)
 
 function openAddLine() {
   editingIndex.value = null
@@ -235,6 +286,8 @@ function buildPayload() {
     is_advance_payment: formState.is_advance_payment,
     is_settlement: formState.is_settlement,
     transaction_code: formState.transaction_code,
+    additional_info_code: isFacilityCode.value ? (formState.additional_info_code || null) : null,
+    facility_stamp_code: isFacilityCode.value ? (formState.facility_stamp_code || null) : null,
     invoice_date: formState.invoice_date,
     invoice_kind: formState.invoice_kind,
     tax_month: Number(formState.tax_month),
@@ -418,6 +471,40 @@ async function confirmSign(payload: { signer_name?: string; kode_otorisasi: stri
             <USelect
               v-model="formState.transaction_code"
               :items="transactionCodeOptions"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            v-if="isFacilityCode"
+            name="additional_info_code"
+            label="Informasi Tambahan (Kode 07/08)"
+            class="col-span-full"
+          >
+            <USelectMenu
+              v-model="formState.additional_info_code"
+              :items="additionalInfoOptions"
+              value-key="value"
+              :loading="loadingFacilityCodes"
+              placeholder="Pilih informasi tambahan"
+              search-input-placeholder="Cari kode atau keterangan..."
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            v-if="isFacilityCode"
+            name="facility_stamp_code"
+            label="Cap Fasilitas (Kode 07/08)"
+            class="col-span-full"
+          >
+            <USelectMenu
+              v-model="formState.facility_stamp_code"
+              :items="facilityStampOptions"
+              value-key="value"
+              :loading="loadingFacilityCodes"
+              placeholder="Pilih cap fasilitas"
+              search-input-placeholder="Cari kode atau keterangan..."
               class="w-full"
             />
           </UFormField>

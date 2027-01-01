@@ -14,6 +14,8 @@ export const ALL_MODULE_KEYS = [
   'spt_ppn',
   'spt_pph_unifikasi',
   'spt_pph21_26',
+  'spt_tahunan_op',
+  'spt_tahunan_badan',
   'deposit',
   'pbk',
   'tagihan',
@@ -45,6 +47,8 @@ export const FALLBACK_MODULE_CATALOG: ModuleCatalogItem[] = [
   { key: 'spt_ppn', label: 'SPT Masa PPN', group: 'SPT', depends_on: ['faktur_keluaran', 'faktur_masukan'], dependency_hint: 'SPT Masa PPN butuh modul Faktur Pajak Keluaran atau Faktur Pajak Masukan' },
   { key: 'spt_pph_unifikasi', label: 'SPT Masa PPh Unifikasi', group: 'SPT', depends_on: ['bppu', 'bpnr', 'sp', 'cy', 'bp26'], dependency_hint: 'SPT Masa PPh Unifikasi butuh minimal satu modul e-Bupot Unifikasi (BPPU/BPNR/SP/CY/BP26)' },
   { key: 'spt_pph21_26', label: 'SPT Masa PPh 21/26', group: 'SPT', depends_on: ['bp21', 'bpmp'], dependency_hint: 'SPT Masa PPh 21/26 butuh modul BP21 atau BPMP' },
+  { key: 'spt_tahunan_op', label: 'SPT Tahunan PPh Orang Pribadi', group: 'SPT', depends_on: [], dependency_hint: null },
+  { key: 'spt_tahunan_badan', label: 'SPT Tahunan PPh Badan', group: 'SPT', depends_on: [], dependency_hint: null },
   { key: 'deposit', label: 'Pembayaran — Deposit Pajak', group: 'Pembayaran', depends_on: [], dependency_hint: null },
   { key: 'pbk', label: 'Pembayaran — Pemindahbukuan (Pbk)', group: 'Pembayaran', depends_on: [], dependency_hint: null },
   { key: 'tagihan', label: 'Pembayaran — Daftar Tagihan Pajak', group: 'Pembayaran', depends_on: [], dependency_hint: null },
@@ -54,7 +58,13 @@ export const FALLBACK_MODULE_CATALOG: ModuleCatalogItem[] = [
 
 export const EBUPOT_KEYS: string[] = ['bppu', 'bp21', 'bp26', 'bpnr', 'bpmp', 'sp', 'cy']
 export const EFAKTUR_KEYS: string[] = ['faktur_keluaran', 'faktur_masukan', 'retur']
-export const SPT_KEYS: string[] = ['spt_ppn', 'spt_pph_unifikasi', 'spt_pph21_26']
+export const SPT_KEYS: string[] = [
+  'spt_ppn',
+  'spt_pph_unifikasi',
+  'spt_pph21_26',
+  'spt_tahunan_op',
+  'spt_tahunan_badan'
+]
 
 /**
  * Returns true if the given module key is enabled for the user.
@@ -83,6 +93,8 @@ export function sptReturnTypeToModuleKey(returnType: TaxReturnType | string): st
   if (returnType === 'ppn') return 'spt_ppn'
   if (returnType === 'pph_unifikasi') return 'spt_pph_unifikasi'
   if (returnType === 'pph_21_26' || returnType === 'pph21_26') return 'spt_pph21_26'
+  if (returnType === 'pph_op_tahunan') return 'spt_tahunan_op'
+  if (returnType === 'pph_badan_tahunan') return 'spt_tahunan_badan'
   return returnType
 }
 

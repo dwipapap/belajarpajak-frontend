@@ -18,7 +18,9 @@ export const DOC_TYPE_OPTIONS: DocTypeOption[] = [
   { label: 'Faktur Pajak Masukan', value: 'faktur_masukan', group: 'e-Faktur' },
   { label: 'SPT Masa PPN', value: 'spt_ppn', group: 'SPT Masa' },
   { label: 'SPT Masa PPh Unifikasi', value: 'spt_pph_unifikasi', group: 'SPT Masa' },
-  { label: 'SPT Masa PPh 21/26', value: 'spt_pph_21_26', group: 'SPT Masa' }
+  { label: 'SPT Masa PPh 21/26', value: 'spt_pph_21_26', group: 'SPT Masa' },
+  { label: 'SPT Tahunan PPh Orang Pribadi', value: 'spt_tahunan_op', group: 'SPT Tahunan' },
+  { label: 'SPT Tahunan PPh Badan', value: 'spt_tahunan_badan', group: 'SPT Tahunan' }
 ]
 
 const DOC_TYPE_LABELS: Record<AssignmentDocType, string> = {
@@ -34,7 +36,9 @@ const DOC_TYPE_LABELS: Record<AssignmentDocType, string> = {
   spt_ppn: 'SPT Masa PPN',
   spt_pph_unifikasi: 'SPT Masa PPh Unifikasi',
   spt_pph_21_26: 'SPT Masa PPh 21/26',
-  spt_pph21_26: 'SPT Masa PPh 21/26'
+  spt_pph21_26: 'SPT Masa PPh 21/26',
+  spt_tahunan_op: 'SPT Tahunan PPh Orang Pribadi',
+  spt_tahunan_badan: 'SPT Tahunan PPh Badan'
 }
 
 export function docTypeLabel(docType: AssignmentDocType | string): string {
@@ -67,6 +71,10 @@ export function siswaCreateDocPath(docType: AssignmentDocType | string): string 
     case 'spt_pph_21_26':
     case 'spt_pph21_26':
       return '/siswa/spt/create'
+    case 'spt_tahunan_op':
+      return '/siswa/spt/create?type=pph_op_tahunan'
+    case 'spt_tahunan_badan':
+      return '/siswa/spt/create?type=pph_badan_tahunan'
     default:
       return '/siswa'
   }
@@ -97,6 +105,8 @@ export function guruDocMonitorPath(docType: AssignmentDocType | string, docId?: 
     case 'spt_pph_unifikasi':
     case 'spt_pph_21_26':
     case 'spt_pph21_26':
+    case 'spt_tahunan_op':
+    case 'spt_tahunan_badan':
       return docId ? `/guru/spt/${docId}` : '/guru/spt'
     default:
       return '/guru'

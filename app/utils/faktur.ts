@@ -87,9 +87,22 @@ export const countryOptions = [
   { label: 'Belanda', value: 'NL' }
 ]
 
+/** Official Coretax Unit Measurement / Satuan Ukur grouped by Barang/Jasa (PDF p. 171). */
+export const unitOptionsByType: Record<TaxInvoiceLineType, string[]> = {
+  barang: [
+    'Ampere', 'Barrel', 'Boks', 'Drum', 'Gram', 'Inci', 'Karat', 'Karton',
+    'Kilogram', 'Kiloliter', 'Lainnya', 'Lembar', 'Liter', 'Lusin', 'MMBTU',
+    'Meter', 'Meter Persegi', 'Metrik Ton', 'Piece', 'Sentimeter',
+    'Sentimeter Kubik', 'Set', 'Unit', 'Wet Ton', 'Yard'
+  ],
+  jasa: [
+    'Bahan', 'Bulan', 'Hari', 'Jam', 'Kegiatan', 'Lainnya', 'Laporan',
+    'Menit', 'Minggu', 'Persen', 'Tahun'
+  ]
+}
+
 export const unitOptions = [
-  'Bulan', 'Tahun', 'Hari', 'Jam', 'Unit', 'Buah', 'Paket', 'Box', 'Kg', 'Gram', 'Ton',
-  'Liter', 'Meter', 'Meter Persegi', 'Meter Kubik', 'Lusin', 'Set', 'Lembar', 'Ampere'
+  ...new Set([...unitOptionsByType.barang, ...unitOptionsByType.jasa])
 ]
 
 /** Kode Barang/Jasa from the manual's lampiran; "000000" is the general fallback for both. */
@@ -114,6 +127,21 @@ export async function loadItemCodeOptions(): Promise<Record<TaxInvoiceLineType, 
   }
   itemCodeCache = grouped
   return grouped
+}
+
+export interface FacilityCodeCatalog {
+  '07': { additional_info: ItemCodeOption[]; facility_stamp: ItemCodeOption[] }
+  '08': { additional_info: ItemCodeOption[]; facility_stamp: ItemCodeOption[] }
+}
+
+let facilityCodeCache: FacilityCodeCatalog | null = null
+
+/** Lazy-loads kode 07/08 Informasi Tambahan & Cap Fasilitas options once. */
+export async function loadFacilityOptions(): Promise<FacilityCodeCatalog> {
+  if (facilityCodeCache) return facilityCodeCache
+  const catalog = (await import('~/utils/kodeFasilitasFaktur.json')).default as FacilityCodeCatalog
+  facilityCodeCache = catalog
+  return catalog
 }
 
 export const ppnRateOptions = [

@@ -53,8 +53,8 @@ async function onSubmit() {
 
     <section class="app-login__content">
       <div class="app-login__intro" aria-label="Informasi layanan">
-        <div class="app-login__logo" aria-label="Sistem Pembelajaran Administrasi perpajakan">
-          Sistem Pembelajaran Administrasi perpajakan
+        <div class="app-login__logo" aria-label="Sistem Pembelajaran Administrasi Perpajakan">
+          Sistem Pembelajaran Administrasi Perpajakan
         </div>
         <h1>Konsultan Bisnis Sudarno</h1>
         <span class="app-login__accent" aria-hidden="true" />

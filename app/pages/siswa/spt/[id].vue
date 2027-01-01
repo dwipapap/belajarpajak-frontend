@@ -16,14 +16,23 @@ import {
   sptStatusLabel,
   sptTypeLabel
 } from '~/utils/spt'
+import { formatSptPeriod, isSptTahunan } from '~/utils/sptTahunan'
 
 definePageMeta({ middleware: 'role', roles: ['siswa'] })
 
+const auth = useAuth()
 const route = useRoute()
 const { apiFetch } = useApi()
 const toast = useToast()
 
+const fromTugasId = computed(() => {
+  const q = route.query.from_tugas
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? String(val) : null
+})
+
 const sptId = computed(() => Number(route.params.id))
+const annualWorkspaceRef = ref<{ savePayload: (silent?: boolean) => Promise<boolean> } | null>(null)
 
 const { data: spt, refresh: refreshSpt, status: sptStatus } = useAsyncData(
   `siswa-spt-detail-${sptId.value}`,
@@ -67,9 +76,11 @@ const signing = ref(false)
 const metodeBayar = ref<'deposit' | 'billing'>('billing')
 
 const isPpn = computed(() => spt.value?.return_type === 'ppn')
-const isDraft = computed(() => spt.value?.status === 'draft')
-const isAwaiting = computed(() => spt.value?.status === 'awaiting_payment')
-const isReported = computed(() => spt.value?.status === 'reported')
+const isAnnual = computed(() => isSptTahunan(spt.value?.return_type))
+const isGuruExample = computed(() => !!spt.value && !!auth.user.value && spt.value.siswa_id !== auth.user.value.id)
+const isDraft = computed(() => spt.value?.status === 'draft' && !isGuruExample.value)
+const isAwaiting = computed(() => spt.value?.status === 'awaiting_payment' && !isGuruExample.value)
+const isReported = computed(() => spt.value?.status === 'reported' && !isGuruExample.value)
 const tabs = computed(() => (isPpn.value ? sptPpnTabs : sptPphTabs))
 
 function validatePernyataan() {
@@ -95,7 +106,9 @@ async function downloadSptPdf() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `SPT-${spt.value.return_type}-${spt.value.tax_year}-${String(spt.value.tax_month).padStart(2, '0')}.pdf`
+    link.download = isAnnual.value
+      ? `SPT-${spt.value.return_type}-${spt.value.tax_year}.pdf`
+      : `SPT-${spt.value.return_type}-${spt.value.tax_year}-${String(spt.value.tax_month).padStart(2, '0')}.pdf`
     link.click()
     URL.revokeObjectURL(url)
   } catch (error) {
@@ -138,7 +151,7 @@ async function posting() {
   }
 }
 
-/** Simpan Konsep: menyimpan pernyataan (bagian C Induk) sebagai draf. */
+/** Simpan Konsep: menyimpan payload (untuk SPT Tahunan) & pernyataan sebagai draf. */
 async function saveKonsep() {
   const errors = validatePernyataan()
   const first = errors.at(0)
@@ -148,6 +161,10 @@ async function saveKonsep() {
   }
   busy.value = true
   try {
+    if (isAnnual.value && annualWorkspaceRef.value) {
+      const ok = await annualWorkspaceRef.value.savePayload(true)
+      if (!ok) return
+    }
     await apiFetch(`/api/v1/spt/${sptId.value}/pernyataan`, {
       method: 'POST',
       body: {
@@ -156,7 +173,7 @@ async function saveKonsep() {
         signer_capacity: signerCapacity.value
       }
     })
-    toast.add({ title: 'Konsep disimpan', description: 'Pernyataan penanda tangan tersimpan sebagai konsep.', color: 'success', icon: 'i-lucide-check-circle' })
+    toast.add({ title: 'Konsep disimpan', description: 'Isian & pernyataan penanda tangan tersimpan sebagai konsep.', color: 'success', icon: 'i-lucide-check-circle' })
     await refreshSpt()
   } catch (error) {
     toast.add({ title: 'Gagal menyimpan konsep', description: apiErrorMessage(error), color: 'error', icon: 'i-lucide-circle-alert' })
@@ -271,29 +288,49 @@ function money(value: number) {
       <strong>Detail SPT</strong>
     </div>
 
+    <UAlert
+      v-if="fromTugasId"
+      color="primary"
+      variant="subtle"
+      icon="i-lucide-clipboard-check"
+      title="Anda sedang mengerjakan tugas kelas."
+      :actions="[{ label: 'Kembali ke Tugas untuk Mengumpulkan', to: `/siswa/tugas/${fromTugasId}`, icon: 'i-lucide-arrow-left', color: 'primary', variant: 'soft' }]"
+      class="mb-3"
+    />
+
+    <UAlert
+      v-if="isGuruExample"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-graduation-cap"
+      title="Contoh SPT dari Guru (Mode Hanya Baca)"
+      description="Anda sedang melihat contoh SPT yang dibagikan oleh Guru sebagai referensi belajar."
+      class="mb-3"
+    />
+
     <div v-if="spt" class="spt-detail">
       <!-- Header card -->
       <div class="spt-detail__header">
         <div>
           <h1>{{ sptDocumentTitle[spt.return_type] }}</h1>
           <p class="spt-detail__meta">
-            <span>{{ sptTypeLabel[spt.return_type] }} — Masa {{ monthLabels[spt.tax_month] }} {{ spt.tax_year }}</span>
+            <span>{{ sptTypeLabel[spt.return_type] }} — {{ formatSptPeriod(spt) }}</span>
             <UBadge color="neutral" variant="subtle">{{ sptKindLabel[spt.kind] }}{{ spt.correction_no > 0 ? ` ${spt.correction_no}` : '' }}</UBadge>
             <UBadge variant="subtle" :color="spt.status === 'reported' ? 'success' : spt.status === 'awaiting_payment' ? 'info' : 'warning'">
               {{ sptStatusLabel[spt.status] }}
             </UBadge>
             <span v-if="spt.signer_name">Penanda tangan: {{ spt.signer_name }} ({{ signerCapacityLabel[spt.signer_capacity] }})</span>
           </p>
-          <!-- Indikator urutan: 1 Posting → 2 Pernyataan → 3 Bayar dan Lapor -->
+          <!-- Indikator urutan -->
           <ol class="spt-detail__steps" aria-label="Tahapan pelaporan SPT">
-            <li :class="{ done: (spt.lines ?? []).length > 0 || spt.status !== 'draft' }"><strong>1</strong> Posting</li>
+            <li :class="{ done: isAnnual ? !!spt.payload : ((spt.lines ?? []).length > 0 || spt.status !== 'draft') }"><strong>1</strong> {{ isAnnual ? 'Isi Induk & Lampiran' : 'Posting' }}</li>
             <li :class="{ done: !!spt.signer_name }"><strong>2</strong> Pernyataan</li>
             <li :class="{ done: spt.status === 'reported' }"><strong>3</strong> Bayar dan Lapor</li>
           </ol>
         </div>
         <div class="flex gap-2">
           <UButton
-            v-if="!isDraft || (spt.lines ?? []).length > 0"
+            v-if="!isDraft || isAnnual || (spt.lines ?? []).length > 0"
             icon="i-lucide-file-text"
             label="PDF SPT"
             color="neutral"
@@ -302,7 +339,7 @@ function money(value: number) {
             @click="downloadSptPdf"
           />
           <UButton
-            v-if="isDraft && activeTab === 'induk'"
+            v-if="isDraft && !isAnnual && activeTab === 'induk'"
             icon="i-lucide-upload-cloud"
             label="Posting SPT"
             class="bupot-primary-button"
@@ -349,40 +386,65 @@ function money(value: number) {
         </div>
       </div>
 
-      <!-- Tabs -->
-      <nav class="spt-tabs" aria-label="Tab SPT">
-        <button
-          v-for="tab in tabs"
-          :key="tab.value"
-          type="button"
-          :class="{ active: activeTab === tab.value }"
-          @click="activeTab = tab.value"
-        >
-          {{ tab.label }}
-        </button>
-      </nav>
+      <!-- Annual SPT Tahunan OP / Badan Workspace (Induk-First Dynamic Tabs) -->
+      <SptTahunanOpWorkspace
+        v-if="spt.return_type === 'pph_op_tahunan'"
+        ref="annualWorkspaceRef"
+        :spt="spt"
+        :readonly="isGuruExample || !isDraft"
+        v-model:signer-name="signerName"
+        v-model:signer-npwp="signerNpwp"
+        v-model:signer-capacity="signerCapacity"
+        v-model:agreed="agreed"
+        @updated="refreshSpt"
+      />
+      <SptTahunanBadanWorkspace
+        v-else-if="spt.return_type === 'pph_badan_tahunan'"
+        ref="annualWorkspaceRef"
+        :spt="spt"
+        :readonly="isGuruExample || !isDraft"
+        v-model:signer-name="signerName"
+        v-model:signer-npwp="signerNpwp"
+        v-model:signer-capacity="signerCapacity"
+        v-model:agreed="agreed"
+        @updated="refreshSpt"
+      />
 
-      <!-- Tab content -->
-      <template v-if="activeTab === 'induk'">
-        <SptIndukPpn
-          v-if="isPpn"
-          :spt="spt"
-          v-model:signer-name="signerName"
-          v-model:signer-npwp="signerNpwp"
-          v-model:signer-capacity="signerCapacity"
-          v-model:lb-treatment="lbTreatment"
-          v-model:agreed="agreed"
-        />
-        <SptIndukPph
-          v-else
-          :spt="spt"
-          v-model:signer-name="signerName"
-          v-model:signer-npwp="signerNpwp"
-          v-model:signer-capacity="signerCapacity"
-          v-model:agreed="agreed"
-        />
+      <!-- SPT Masa Tabs & Content -->
+      <template v-else>
+        <nav class="spt-tabs" aria-label="Tab SPT">
+          <button
+            v-for="tab in tabs"
+            :key="tab.value"
+            type="button"
+            :class="{ active: activeTab === tab.value }"
+            @click="activeTab = tab.value"
+          >
+            {{ tab.label }}
+          </button>
+        </nav>
+
+        <template v-if="activeTab === 'induk'">
+          <SptIndukPpn
+            v-if="isPpn"
+            :spt="spt"
+            v-model:signer-name="signerName"
+            v-model:signer-npwp="signerNpwp"
+            v-model:signer-capacity="signerCapacity"
+            v-model:lb-treatment="lbTreatment"
+            v-model:agreed="agreed"
+          />
+          <SptIndukPph
+            v-else
+            :spt="spt"
+            v-model:signer-name="signerName"
+            v-model:signer-npwp="signerNpwp"
+            v-model:signer-capacity="signerCapacity"
+            v-model:agreed="agreed"
+          />
+        </template>
+        <SptLampiranTable v-else :key="`${spt.id}-${activeTab}`" :spt-id="spt.id" :kode="activeTab" />
       </template>
-      <SptLampiranTable v-else :key="`${spt.id}-${activeTab}`" :spt-id="spt.id" :kode="activeTab" />
 
       <!-- Footer setiap tab -->
       <div v-if="isDraft" class="spt-detail__footer">

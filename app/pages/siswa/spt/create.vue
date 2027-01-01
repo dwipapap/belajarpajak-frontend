@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { TaxReturnKind, TaxReturnType } from '~/types/api'
+import { isModuleEnabled, sptReturnTypeToModuleKey } from '~/utils/modules'
 import { sptWizardSteps } from '~/utils/spt'
+import { BADAN_SEKTOR_OPTIONS, isSptTahunan } from '~/utils/sptTahunan'
 
 definePageMeta({ middleware: 'role', roles: ['siswa'] })
 
+const auth = useAuth()
 const { apiFetch } = useApi()
 const toast = useToast()
 const router = useRouter()
@@ -15,48 +18,89 @@ const fromTugasId = computed(() => {
   return val ? String(val) : null
 })
 
+const preselectedType = computed(() => {
+  const q = route.query.type
+  const val = Array.isArray(q) ? q[0] : q
+  return val ? (String(val) as TaxReturnType) : undefined
+})
+
 const step = ref(0)
 const busy = ref(false)
 
-const returnType = ref<TaxReturnType | undefined>(undefined)
+const returnType = ref<TaxReturnType | undefined>(preselectedType.value)
 const taxMonth = ref<number | undefined>(undefined)
-const taxYear = ref<number>(new Date().getFullYear())
+const currentYear = new Date().getFullYear()
+const taxYear = ref<number>(currentYear)
 const kind = ref<TaxReturnKind>('normal')
+const sektorUsaha = ref<string>('L-1C')
 
-const typeOptions: { label: string, value: TaxReturnType, description: string, icon: string }[] = [
+const isAnnual = computed(() => isSptTahunan(returnType.value))
+
+watch(returnType, (val) => {
+  if (isSptTahunan(val)) {
+    // Annual SPT typically reports prior year, or current year for simulation
+    taxMonth.value = 12
+  }
+})
+
+interface TypeCard {
+  label: string
+  value: TaxReturnType
+  group: 'masa' | 'tahunan'
+  description: string
+  icon: string
+}
+
+const allTypeOptions: TypeCard[] = [
   {
-    label: 'PPN',
+    label: 'PPh Orang Pribadi (SPT Tahunan)',
+    value: 'pph_op_tahunan',
+    group: 'tahunan',
+    description: 'SPT Tahunan PPh OP terpadu (PER-11/PJ/2025) — Induk dinamis + Lampiran L-1 s.d. L-5 (Karyawan, UMKM 0,5%, NPPN, Pembukuan).',
+    icon: 'i-lucide-user-check'
+  },
+  {
+    label: 'PPh Badan (SPT Tahunan)',
+    value: 'pph_badan_tahunan',
+    group: 'tahunan',
+    description: 'SPT Tahunan PPh Badan (PER-11/PJ/2025) — Induk 10 Bagian + L-1 Rekonsiliasi Fiskal & Neraca, L-2 s.d. L-14, Tarif 22% / Pasal 31E / UMKM.',
+    icon: 'i-lucide-building-2'
+  },
+  {
+    label: 'PPN (SPT Masa)',
     value: 'ppn',
+    group: 'masa',
     description: 'SPT Masa PPN — penyerahan barang/jasa dan pajak masukan yang dikreditkan.',
     icon: 'i-lucide-receipt-text'
   },
   {
-    label: 'PPh Unifikasi',
+    label: 'PPh Unifikasi (SPT Masa)',
     value: 'pph_unifikasi',
-    description: 'SPT Masa PPh Unifikasi — agregasi bukti potong Pasal 23 dan 26.',
+    group: 'masa',
+    description: 'SPT Masa PPh Unifikasi — agregasi bukti potong Pasal 22, 23, 4(2), 15, dan 26.',
     icon: 'i-lucide-scroll-text'
   },
   {
-    label: 'PPh 21/26 Bulanan — Agregasi BPMP',
+    label: 'PPh 21/26 Bulanan — Agregasi BPMP (SPT Masa)',
     value: 'pph_21_26',
-    description: 'Gunakan ini bila SPT dihitung dari bukti potong bulanan pegawai tetap (BPMP), BP21, dan BP26.',
+    group: 'masa',
+    description: 'SPT Masa PPh 21/26 dari bukti potong bulanan pegawai tetap (BPMP), BP21, dan BP26.',
     icon: 'i-lucide-file-stack'
-  },
-  {
-    label: 'PPh 21/26 Final — Agregasi SIM-TER/Progresif',
-    value: 'pph21_26',
-    description: 'Gunakan ini bila SPT memakai skema pemotongan final SIM-TER/progresif (agregasi BP21 + BP26 terbit).',
-    icon: 'i-lucide-file-text'
   }
 ]
 
-const currentYear = new Date().getFullYear()
-const yearOptions = Array.from({ length: 5 }, (_, index) => currentYear - index)
+const enabledTypeOptions = computed(() =>
+  allTypeOptions.filter(opt => isModuleEnabled(auth.user.value, sptReturnTypeToModuleKey(opt.value)))
+)
+const tahunanOptions = computed(() => enabledTypeOptions.value.filter(o => o.group === 'tahunan'))
+const masaOptions = computed(() => enabledTypeOptions.value.filter(o => o.group === 'masa'))
+
+const yearOptions = Array.from({ length: 6 }, (_, index) => currentYear - index)
 const monthSelectOptions = monthOptions as { label: string, value: number }[]
 
-/** A future period is rejected by the API; block it already in the wizard. */
 function isFuturePeriod(month: number, year: number) {
   const now = new Date()
+  if (isAnnual.value) return year > now.getFullYear()
   return year > now.getFullYear()
     || (year === now.getFullYear() && month > now.getMonth() + 1)
 }
@@ -64,8 +108,8 @@ function isFuturePeriod(month: number, year: number) {
 const canContinue = computed(() => {
   if (step.value === 0) return returnType.value !== undefined
   if (step.value === 1) {
-    return taxMonth.value !== undefined
-      && !isFuturePeriod(taxMonth.value, taxYear.value)
+    if (isAnnual.value) return taxYear.value <= currentYear
+    return taxMonth.value !== undefined && !isFuturePeriod(taxMonth.value, taxYear.value)
   }
   return kind.value !== undefined
 })
@@ -83,20 +127,31 @@ function goBack() {
 }
 
 async function submit() {
-  if (returnType.value === undefined || taxMonth.value === undefined) return
+  if (returnType.value === undefined) return
+  if (!isAnnual.value && taxMonth.value === undefined) return
   busy.value = true
   try {
     const created = await apiFetch<{ id: number }>('/api/v1/spt', {
       method: 'POST',
       body: {
         return_type: returnType.value,
-        tax_month: taxMonth.value,
+        tax_month: isAnnual.value ? 12 : taxMonth.value,
         tax_year: taxYear.value,
-        kind: kind.value
+        period_type: isAnnual.value ? 'tahunan' : 'masa',
+        kind: kind.value,
+        ...(returnType.value === 'pph_badan_tahunan' ? { sektor_usaha: sektorUsaha.value } : {})
       }
     })
-    toast.add({ title: 'Konsep SPT dibuat', description: 'Lanjutkan dengan Posting SPT.', color: 'success', icon: 'i-lucide-check-circle' })
-    await router.push(`/siswa/spt/${created.id}`)
+    toast.add({
+      title: 'Konsep SPT dibuat',
+      description: isAnnual.value
+        ? 'Lengkapi Formulir Induk dari atas ke bawah; tab Lampiran akan muncul otomatis.'
+        : 'Lanjutkan dengan Posting SPT.',
+      color: 'success',
+      icon: 'i-lucide-check-circle'
+    })
+    const suffix = fromTugasId.value ? `?from_tugas=${fromTugasId.value}` : ''
+    await router.push(`/siswa/spt/${created.id}${suffix}`)
   } catch (error) {
     toast.add({ title: 'Gagal membuat konsep SPT', description: apiErrorMessage(error), color: 'error', icon: 'i-lucide-circle-alert' })
   } finally {
@@ -131,39 +186,72 @@ async function submit() {
       <!-- Step 1: jenis pajak -->
       <div v-if="step === 0" class="spt-wizard__body">
         <h2>Pilih Jenis Pajak</h2>
-        <div class="spt-wizard__cards">
-          <button
-            v-for="option in typeOptions"
-            :key="option.value"
-            type="button"
-            class="faktur-card spt-wizard__card"
-            :class="{ 'faktur-card--active': returnType === option.value }"
-            @click="pickType(option.value)"
-          >
-            <UIcon :name="option.icon" class="size-6" />
-            <strong>{{ option.label }}</strong>
-            <span>{{ option.description }}</span>
-          </button>
+
+        <div v-if="tahunanOptions.length" class="mb-5">
+          <p class="mb-2 text-xs font-bold uppercase tracking-wider text-primary">SPT Tahunan (Coretax PER-11/PJ/2025)</p>
+          <div class="spt-wizard__cards">
+            <button
+              v-for="option in tahunanOptions"
+              :key="option.value"
+              type="button"
+              class="faktur-card spt-wizard__card"
+              :class="{ 'faktur-card--active': returnType === option.value }"
+              @click="pickType(option.value)"
+            >
+              <UIcon :name="option.icon" class="size-6 text-primary" />
+              <strong>{{ option.label }}</strong>
+              <span>{{ option.description }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="masaOptions.length">
+          <p class="mb-2 text-xs font-bold uppercase tracking-wider text-muted">SPT Masa (Bulanan)</p>
+          <div class="spt-wizard__cards">
+            <button
+              v-for="option in masaOptions"
+              :key="option.value"
+              type="button"
+              class="faktur-card spt-wizard__card"
+              :class="{ 'faktur-card--active': returnType === option.value }"
+              @click="pickType(option.value)"
+            >
+              <UIcon :name="option.icon" class="size-6" />
+              <strong>{{ option.label }}</strong>
+              <span>{{ option.description }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
       <!-- Step 2: periode -->
       <div v-else-if="step === 1" class="spt-wizard__body">
-        <h2>Pilih Periode Pelaporan SPT</h2>
+        <h2>{{ isAnnual ? 'Pilih Tahun Pajak (SPT Tahunan)' : 'Pilih Periode Pelaporan SPT Masa' }}</h2>
         <div class="flex flex-wrap items-end gap-4">
-          <USelect v-model="taxMonth" :items="monthSelectOptions" placeholder="Pilih Masa Pajak" class="min-w-52" />
-          <USelect v-model="taxYear" :items="yearOptions" placeholder="Tahun" class="min-w-32" />
+          <UFormField v-if="!isAnnual" label="Masa Pajak" required>
+            <USelect v-model="taxMonth" :items="monthSelectOptions" placeholder="Pilih Masa Pajak" class="min-w-52" />
+          </UFormField>
+          <UFormField label="Tahun Pajak" required>
+            <USelect v-model="taxYear" :items="yearOptions" placeholder="Tahun" class="min-w-36" />
+          </UFormField>
+          <UFormField v-if="returnType === 'pph_badan_tahunan'" label="Sektor Usaha Laporan Keuangan (L-1)" required>
+            <USelect v-model="sektorUsaha" :items="BADAN_SEKTOR_OPTIONS" class="min-w-72" />
+          </UFormField>
         </div>
-        <p v-if="taxMonth !== undefined && isFuturePeriod(taxMonth, taxYear)" class="mt-2 text-sm text-error">
+        <p v-if="isAnnual" class="mt-3 text-xs text-muted">
+          Jenis Periode: <strong>SPT Tahunan (Januari – Desember {{ taxYear }})</strong>.
+          Batas pelaporan resmi: {{ returnType === 'pph_op_tahunan' ? `31 Maret ${taxYear + 1}` : `30 April ${taxYear + 1}` }}.
+        </p>
+        <p v-if="!isAnnual && taxMonth !== undefined && isFuturePeriod(taxMonth, taxYear)" class="mt-2 text-sm text-error">
           Periode tidak boleh masa depan.
         </p>
       </div>
 
       <!-- Step 3: jenis SPT -->
       <div v-else class="spt-wizard__body">
-        <h2>Pilih Jenis SPT — Normal atau Pembetulan</h2>
+        <h2>Pilih Model SPT — Normal atau Pembetulan</h2>
         <p class="mb-3 text-sm text-muted">Normal untuk pelaporan pertama periode ini; Pembetulan hanya untuk SPT yang sudah dilaporkan.</p>
-        <div class="flex gap-4">
+        <div class="flex flex-wrap gap-4">
           <button
             type="button"
             class="faktur-card spt-wizard__card"
@@ -234,7 +322,7 @@ async function submit() {
   flex-direction: column;
   align-items: flex-start;
   gap: 0.4rem;
-  width: min(22rem, 100%);
+  width: min(23rem, 100%);
   padding: 1.1rem;
   text-align: left;
 }

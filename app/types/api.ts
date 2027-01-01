@@ -725,6 +725,8 @@ export interface TaxInvoiceCreate {
   is_advance_payment: boolean
   is_settlement: boolean
   transaction_code: string
+  additional_info_code?: string | null
+  facility_stamp_code?: string | null
   invoice_date: string
   invoice_kind: TaxInvoiceKind
   tax_month: number
@@ -769,6 +771,8 @@ export interface TaxInvoiceRead {
   is_advance_payment: boolean
   is_settlement: boolean
   transaction_code: string
+  additional_info_code?: string | null
+  facility_stamp_code?: string | null
   invoice_date: string
   invoice_kind: TaxInvoiceKind
   tax_month: number
@@ -1007,8 +1011,15 @@ export interface TaxInputBulkDeleteResult {
 
 /* --- SPT Masa --- */
 
-// Backend accepts both PPh 21/26 spellings; keep both literals.
-export type TaxReturnType = 'ppn' | 'pph_unifikasi' | 'pph_21_26' | 'pph21_26'
+// Backend accepts both PPh 21/26 spellings + SPT Tahunan OP & Badan.
+export type TaxReturnType =
+  | 'ppn'
+  | 'pph_unifikasi'
+  | 'pph_21_26'
+  | 'pph21_26'
+  | 'pph_op_tahunan'
+  | 'pph_badan_tahunan'
+export type TaxReturnPeriodType = 'masa' | 'tahunan'
 export type TaxReturnKind = 'normal' | 'pembetulan'
 export type TaxReturnStatus = 'draft' | 'awaiting_payment' | 'reported'
 export type SignerCapacity = 'wajib_pajak' | 'kuasa_wajib_pajak'
@@ -1045,6 +1056,9 @@ export interface TaxReturnRead {
   status: TaxReturnStatus
   tax_month: number
   tax_year: number
+  period_type?: TaxReturnPeriodType
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload?: Record<string, any> | null
 
   signer_npwp: string | null
   signer_name: string | null
@@ -1088,11 +1102,21 @@ export interface TaxReturnSummary {
 
 export interface TaxReturnCreate {
   return_type: TaxReturnType
-  tax_month: number
+  tax_month?: number
   tax_year: number
+  period_type?: TaxReturnPeriodType
   kind?: TaxReturnKind
   class_id?: number | null
   siswa_id?: number | null
+  sektor_usaha?: string | null
+}
+
+export interface SptPrepopulateResult {
+  imported_slips: number
+  imported_billings: number
+  reference_faktur_omzet: number
+  notes: string[]
+  tax_return: TaxReturnRead
 }
 
 export interface TaxReturnPernyataan {
@@ -1382,6 +1406,8 @@ export interface GuruStudentProgress {
   spt_ppn: number
   spt_pph_unifikasi: number
   spt_pph_21_26: number
+  spt_tahunan_op?: number
+  spt_tahunan_badan?: number
   billing_paid: number
   pending_grading: number
   last_activity_at: string | null
@@ -1512,6 +1538,8 @@ export type AssignmentDocType =
   | 'spt_pph_unifikasi'
   | 'spt_pph_21_26'
   | 'spt_pph21_26'
+  | 'spt_tahunan_op'
+  | 'spt_tahunan_badan'
 
 export interface AutoCheckRead {
   code: string

@@ -78,6 +78,8 @@ const totals = computed(() =>
   )
 )
 const totalDiscount = computed(() => lines.value.reduce((sum, line) => sum + Number(line.discount || 0), 0))
+const showPpnbm = computed(() => lines.value.some(line => Number(line.ppnbm_rate_percent) > 0 || Number(line.ppnbm || 0) > 0))
+const tableColumnCount = computed(() => 14 + (showPpnbm.value ? 2 : 0))
 
 function openAddLine() {
   editingIndex.value = null
@@ -300,12 +302,14 @@ async function onSubmit() {
                   <th class="p-2 text-right">DPP Nilai Lain</th>
                   <th class="p-2 text-right">Tarif PPN</th>
                   <th class="p-2 text-right">PPN</th>
+                  <th v-if="showPpnbm" class="p-2 text-right">Tarif PPnBM (%)</th>
+                  <th v-if="showPpnbm" class="p-2 text-right">PPnBM</th>
                   <th class="p-2" />
                 </tr>
               </thead>
               <tbody>
                 <tr v-if="!lines.length">
-                  <td colspan="14" class="py-8 text-center text-sm text-muted">
+                  <td :colspan="tableColumnCount" class="py-8 text-center text-sm text-muted">
                     Belum ada detail transaksi. Klik "Tambah Transaksi" untuk menambahkan barang atau jasa.
                   </td>
                 </tr>
@@ -328,6 +332,8 @@ async function onSubmit() {
                   <td class="p-2 text-right">{{ formatCurrency(calculatedLines[index]?.dpp_other ?? 0) }}</td>
                   <td class="p-2 text-right">{{ line.ppn_rate_percent }}%</td>
                   <td class="p-2 text-right">{{ formatCurrency(calculatedLines[index]?.ppn ?? 0) }}</td>
+                  <td v-if="showPpnbm" class="p-2 text-right">{{ line.ppnbm_rate_percent }}%</td>
+                  <td v-if="showPpnbm" class="p-2 text-right">{{ formatCurrency(calculatedLines[index]?.ppnbm ?? 0) }}</td>
                   <td class="p-2 text-right">
                     <UButton icon="i-lucide-pencil" size="xs" color="neutral" variant="ghost" @click="openEditLine(index)" />
                   </td>
@@ -343,6 +349,7 @@ async function onSubmit() {
             <div><span>DPP</span> <strong>{{ formatCurrency(totals.dpp) }}</strong></div>
             <div><span>DPP Nilai Lain</span> <strong>{{ formatCurrency(totals.dpp_other) }}</strong></div>
             <div><span>PPN</span> <strong>{{ formatCurrency(totals.ppn) }}</strong></div>
+            <div v-if="showPpnbm"><span>PPnBM</span> <strong>{{ formatCurrency(totals.ppnbm) }}</strong></div>
           </div>
         </div>
       </section>
