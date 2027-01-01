@@ -39,28 +39,17 @@ const students = computed(() => dash.value?.students ?? [])
 const idleCount = computed(() => students.value.filter(s => !s.has_activity).length)
 const sptTotal = computed(() => students.value.reduce((n, s) => n + s.spt_reported, 0))
 
-// ---- Perlu perhatian: payment-side queues -----------------------------------
-interface StatusRow { status: string }
-interface QueueList { items: StatusRow[], total: number }
-
-async function queueFetch(path: string, key: string): Promise<QueueList> {
-  if (!has(key)) return { items: [], total: 0 }
-  return apiFetch<QueueList>(path, { query: { page: 1, size: 100 } })
-}
-const { data: pbkList, error: pbkError } = useAsyncData('guru-dashboard-pbk', () => queueFetch('/api/v1/pbk', 'pbk'))
-const { data: tagihanList, error: tagihanError } = useAsyncData('guru-dashboard-tagihan', () => queueFetch('/api/v1/tagihan', 'tagihan'))
-const { data: angsuranList, error: angsuranError } = useAsyncData('guru-dashboard-angsuran', () => queueFetch('/api/v1/angsuran', 'angsuran'))
-
-function countOf(list: QueueList | null | undefined, status: string): number | null {
-  return list ? list.items.filter(i => i.status === status).length : null
-}
-
-const attention = computed(() => [
-  ...(has('tugas') ? [{ label: 'Tugas perlu dinilai', to: '/guru/tugas', value: dash.value?.tugas_pending_grading ?? 0, failed: false }] : []),
-  ...(has('pbk') ? [{ label: 'Pbk menunggu', to: '/guru/pbk', value: countOf(pbkList.value, 'diajukan'), failed: !!pbkError.value }] : []),
-  ...(has('tagihan') ? [{ label: 'Tagihan belum dibilling', to: '/guru/tagihan', value: countOf(tagihanList.value, 'belum'), failed: !!tagihanError.value }] : []),
-  ...(has('angsuran') ? [{ label: 'Angsuran berjalan', to: '/guru/angsuran', value: countOf(angsuranList.value, 'berjalan'), failed: !!angsuranError.value }] : [])
-])
+// ---- Perlu perhatian: payment-side queues (served by dashboard endpoint) ----
+const attention = computed(() => {
+  const ready = !!dash.value
+  const failed = !!dashError.value
+  return [
+    ...(has('tugas') ? [{ label: 'Tugas perlu dinilai', to: '/guru/tugas', value: ready ? (dash.value?.tugas_pending_grading ?? 0) : null, failed }] : []),
+    ...(has('pbk') ? [{ label: 'Pbk menunggu', to: '/guru/pbk', value: ready ? (dash.value?.pbk_pending ?? 0) : null, failed }] : []),
+    ...(has('tagihan') ? [{ label: 'Tagihan belum dibilling', to: '/guru/tagihan', value: ready ? (dash.value?.tagihan_open ?? 0) : null, failed }] : []),
+    ...(has('angsuran') ? [{ label: 'Angsuran berjalan', to: '/guru/angsuran', value: ready ? (dash.value?.angsuran_active ?? 0) : null, failed }] : [])
+  ]
+})
 
 const monitorGroups = computed(() => {
   const raw = [

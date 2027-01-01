@@ -50,18 +50,6 @@ export const signerCapacityOptions: { label: string, value: SignerCapacity }[] =
   { label: 'Kuasa Wajib Pajak', value: 'kuasa_wajib_pajak' }
 ]
 
-export const billingStatusLabel = {
-  unpaid: 'Belum Dibayar',
-  paid: 'Sudah Dibayar',
-  cancelled: 'Dibatalkan'
-} satisfies Record<BillingStatus, string>
-
-export const billingStatusColor = {
-  unpaid: 'warning',
-  paid: 'success',
-  cancelled: 'neutral'
-} as const satisfies Record<BillingStatus, 'warning' | 'success' | 'neutral'>
-
 export const billingStatusTabs: { label: string, value: BillingStatus }[] = [
   { label: 'Belum Dibayar', value: 'unpaid' },
   { label: 'Sudah Dibayar', value: 'paid' },
@@ -69,11 +57,6 @@ export const billingStatusTabs: { label: string, value: BillingStatus }[] = [
 ]
 
 /** Perlakuan lebih bayar PPN (Bagian III Induk). */
-export const lbTreatmentLabel = {
-  kompensasi: 'Dikompensasikan ke masa berikutnya',
-  restitusi: 'Dikembalikan (restitusi)'
-} satisfies Record<LbTreatment, string>
-
 export const lbTreatmentOptions: { label: string, value: LbTreatment }[] = [
   { label: 'Dikompensasikan ke masa berikutnya', value: 'kompensasi' },
   { label: 'Dikembalikan (restitusi)', value: 'restitusi' }
@@ -120,9 +103,9 @@ export const sptDocumentTitle = {
 } satisfies Record<TaxReturnType, string>
 
 /** Masa berlaku billing simulasi (PENG-4/PJ/2025: 14×24 jam). Tanpa cron — murni label. */
-export const BILLING_EXPIRY_DAYS = 14
+const BILLING_EXPIRY_DAYS = 14
 
-export function billingExpiresAt(createdAt: string | null): Date | null {
+function billingExpiresAt(createdAt: string | null): Date | null {
   if (!createdAt) return null
   const d = new Date(createdAt)
   d.setDate(d.getDate() + BILLING_EXPIRY_DAYS)
@@ -149,7 +132,7 @@ export const mandiriKjsOptions: { label: string, value: string }[] = [
 ]
 
 /** Kanal pembayaran billing simulasi (POST /billings/{id}/pay body {kanal}). */
-export const KANAL_LABELS: Record<string, string> = {
+const KANAL_LABELS: Record<string, string> = {
   teller: 'Teller Bank/Pos',
   atm: 'ATM',
   mbanking: 'Mobile Banking',
@@ -198,11 +181,6 @@ export function groupPphLines(lines: TaxReturnLineRead[]) {
     grouped.get(line.section)?.push(line)
   }
   return grouped
-}
-
-/** Expandable KJS row label, as the real form shows "KJS:411124-100". */
-export function kjsRowLabel(code: string) {
-  return `KJS:${code}`
 }
 
 /** MMYYYY billing masa → "Oktober 2026". */

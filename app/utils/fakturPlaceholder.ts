@@ -2,7 +2,7 @@
 // (Retur and Dokumen Lain). Columns and toolbar follow the reference captures
 // (docs/PARITAS_CORETAX_BUPOT_EFAKTUR.md section 2.4).
 
-export interface FakturPlaceholderConfig {
+interface FakturPlaceholderConfig {
   title: string
   group: string
   /** Toolbar buttons, all disabled (no backend). `menu` buttons show a chevron. */

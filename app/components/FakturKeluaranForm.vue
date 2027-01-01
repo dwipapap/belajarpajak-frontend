@@ -55,8 +55,22 @@ const formState = reactive({
   buyer_email: ''
 })
 
-const lines = ref<TaxInvoiceLineCreate[]>([])
-const selectedLines = ref(new Set<number>())
+const {
+  lines,
+  selectedLines,
+  modalOpen,
+  editingLine,
+  calculatedLines,
+  totals,
+  totalDiscount,
+  showDppOther,
+  showPpnbm,
+  openAddLine,
+  openEditLine,
+  saveLine,
+  toggleLine,
+  removeSelectedLines
+} = useFakturLines<TaxInvoiceLineCreate>(() => formState.transaction_code, { manualTax: true })
 
 const saving = ref(false)
 const submitIntent = ref<'draft' | 'issue'>('draft')
@@ -67,22 +81,8 @@ const pendingIssueId = ref<number | null>(null)
 
 const openSections = reactive({ document: true, buyer: true, detail: true })
 
-const modalOpen = ref(false)
-const editingIndex = ref<number | null>(null)
-const editingLine = computed(() =>
-  editingIndex.value === null ? null : lines.value[editingIndex.value] ?? null
-)
-
 /** Masa Pajak and Tahun follow Tanggal Faktur, as they do in the reference portal. */
-watch(
-  () => formState.invoice_date,
-  (value) => {
-    if (!value) return
-    const [year, month] = value.split('-')
-    if (year) formState.tax_year = Number(year)
-    if (month) formState.tax_month = Number(month)
-  }
-)
+useInvoiceDatePeriod(formState)
 
 const sellerAddressOptions = computed(() =>
   [...new Set([formState.seller_address, 'JALAN ARIFIN AHMAD NO.102, PEKANBARU'].filter(Boolean))]
@@ -142,46 +142,7 @@ onMounted(() => {
   if (isFacilityCode.value) void ensureFacilityOptions()
 })
 
-/** Line figures shown in the table — respect manual DPP/PPN/PPnBM values entered by the student. */
-const calculatedLines = computed(() =>
-  lines.value.map((line) => {
-    const useDppOther = dppOtherForced.value ? true : line.use_dpp_other
-    const auto = calculateLine({
-      ...line,
-      use_dpp_other: useDppOther
-    })
-    return {
-      total_price: auto.total_price,
-      dpp: line.dpp !== undefined && line.dpp !== null ? Number(line.dpp) : auto.dpp,
-      dpp_other: useDppOther
-        ? (line.dpp_other !== undefined && line.dpp_other !== null ? Number(line.dpp_other) : auto.dpp_other)
-        : 0,
-      ppn: line.ppn !== undefined && line.ppn !== null ? Number(line.ppn) : auto.ppn,
-      ppnbm: line.ppnbm !== undefined && line.ppnbm !== null ? Number(line.ppnbm) : auto.ppnbm
-    }
-  })
-)
-
-const totals = computed(() =>
-  calculatedLines.value.reduce(
-    (acc, item) => ({
-      total_price: acc.total_price + item.total_price,
-      dpp: acc.dpp + item.dpp,
-      dpp_other: acc.dpp_other + item.dpp_other,
-      ppn: acc.ppn + item.ppn,
-      ppnbm: acc.ppnbm + item.ppnbm
-    }),
-    { total_price: 0, dpp: 0, dpp_other: 0, ppn: 0, ppnbm: 0 }
-  )
-)
-
-const showDppOther = computed(() => calculatedLines.value.some(item => item.dpp_other > 0))
-const showPpnbm = computed(() => lines.value.some(line => Number(line.ppnbm_rate_percent) > 0 || Number(line.ppnbm || 0) > 0))
 const tableColumnCount = computed(() => 13 + Number(showDppOther.value) + Number(showPpnbm.value))
-
-const totalDiscount = computed(() =>
-  lines.value.reduce((sum, line) => sum + Number(line.discount || 0), 0)
-)
 
 if (isEdit.value) {
   const { data: invoice } = await useAsyncData(
@@ -246,35 +207,6 @@ watch(
     }
   }
 )
-
-function openAddLine() {
-  editingIndex.value = null
-  modalOpen.value = true
-}
-
-function openEditLine(index: number) {
-  editingIndex.value = index
-  modalOpen.value = true
-}
-
-function saveLine(line: TaxInvoiceLineCreate) {
-  if (editingIndex.value === null) lines.value = [...lines.value, line]
-  else lines.value = lines.value.map((item, i) => (i === editingIndex.value ? line : item))
-  editingIndex.value = null
-  selectedLines.value = new Set()
-}
-
-function toggleLine(index: number) {
-  const next = new Set(selectedLines.value)
-  if (next.has(index)) next.delete(index)
-  else next.add(index)
-  selectedLines.value = next
-}
-
-function removeSelectedLines() {
-  lines.value = lines.value.filter((_, index) => !selectedLines.value.has(index))
-  selectedLines.value = new Set()
-}
 
 function validate() {
   return validateFakturCreate({ ...formState, lines: lines.value })

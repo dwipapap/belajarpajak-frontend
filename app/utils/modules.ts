@@ -23,8 +23,6 @@ export const ALL_MODULE_KEYS = [
   'tugas',
 ] as const
 
-export type ModuleKey = (typeof ALL_MODULE_KEYS)[number]
-
 export const MODULE_GROUPS = [
   'e-Faktur',
   'eBupot',

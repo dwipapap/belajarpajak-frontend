@@ -164,7 +164,7 @@ async function saveGrade() {
       </div>
 
       <!-- Annual OP / Badan Workspace -->
-      <SptTahunanOpWorkspace
+      <LazySptTahunanOpWorkspace
         v-if="spt.return_type === 'pph_op_tahunan'"
         ref="guruWorkspaceRef"
         :spt="spt"
@@ -175,7 +175,7 @@ async function saveGrade() {
         v-model:agreed="agreed"
         @updated="refreshSpt"
       />
-      <SptTahunanBadanWorkspace
+      <LazySptTahunanBadanWorkspace
         v-else-if="spt.return_type === 'pph_badan_tahunan'"
         ref="guruWorkspaceRef"
         :spt="spt"

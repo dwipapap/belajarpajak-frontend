@@ -48,7 +48,7 @@ const { data: billing, refresh: refreshBilling } = useAsyncData(
 const { data: deposit, refresh: refreshDeposit } = useAsyncData(
   `siswa-spt-deposit-${sptId.value}`,
   () => apiFetch<DepositRead>('/api/v1/deposit').catch(() => ({ saldo: 0, mutasi: [] })),
-  { default: () => ({ saldo: 0, mutasi: [] }) }
+  { default: () => ({ saldo: 0, mutasi: [] }), immediate: false }
 )
 
 const busy = ref(false)
@@ -82,6 +82,11 @@ const isDraft = computed(() => spt.value?.status === 'draft' && !isGuruExample.v
 const isAwaiting = computed(() => spt.value?.status === 'awaiting_payment' && !isGuruExample.value)
 const isReported = computed(() => spt.value?.status === 'reported' && !isGuruExample.value)
 const tabs = computed(() => (isPpn.value ? sptPpnTabs : sptPphTabs))
+
+// Only fetch deposit balance when the SPT can actually be paid/submitted.
+watch([isDraft, isAwaiting], ([draft, awaiting]) => {
+  if (draft || awaiting) void refreshDeposit()
+}, { immediate: true })
 
 function validatePernyataan() {
   const errors: { name: string, message: string }[] = []
@@ -387,7 +392,7 @@ function money(value: number) {
       </div>
 
       <!-- Annual SPT Tahunan OP / Badan Workspace (Induk-First Dynamic Tabs) -->
-      <SptTahunanOpWorkspace
+      <LazySptTahunanOpWorkspace
         v-if="spt.return_type === 'pph_op_tahunan'"
         ref="annualWorkspaceRef"
         :spt="spt"
@@ -398,7 +403,7 @@ function money(value: number) {
         v-model:agreed="agreed"
         @updated="refreshSpt"
       />
-      <SptTahunanBadanWorkspace
+      <LazySptTahunanBadanWorkspace
         v-else-if="spt.return_type === 'pph_badan_tahunan'"
         ref="annualWorkspaceRef"
         :spt="spt"

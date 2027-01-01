@@ -1,6 +1,6 @@
 import type { AssignmentDocType, AssignmentStatus } from '~/types/api'
 
-export interface DocTypeOption {
+interface DocTypeOption {
   label: string
   value: AssignmentDocType
   group: string

@@ -215,7 +215,8 @@ export interface ObjekPajak {
   pph_manual: boolean
 }
 
-export interface Bp21Read {
+/** Shared read fields across e-Bupot slip types (BP21, BP26, BPPU, BPNR, BPMP, SP, CY). */
+interface BaseSlipRead {
   id: number
   tenant_id: number
   class_id: number | null
@@ -230,24 +231,11 @@ export interface Bp21Read {
   tax_month: number
   tax_year: number
   electronic_signature_status: string
-  withholder_npwp: string | null
-  withholder_name: string | null
-  withholder_nitku: string | null
   recipient_identity_number: string
   recipient_name: string
-  recipient_address: string | null
-  recipient_nitku: string | null
-  ptkp_status: string | null
-  ter_category: string | null
-  calculation_method: string | null
-  signer_id: number | null
-  signer_name: string | null
   tax_object_code: string
-  income_type: string
-  tax_type: string | null
   tax_nature: Bp21TaxNature
   tax_facility: Bp21TaxFacility
-  previous_gross_income: number
   gross_income: number
   dpp: number
   dpp_percent: number
@@ -264,33 +252,63 @@ export interface Bp21Read {
   updated_at: string | null
 }
 
-export interface Bp21Create {
+/** Shared create fields across e-Bupot slip types. */
+interface BaseSlipCreate {
   class_id?: number | null
   siswa_id?: number | null
   tax_month: number
   tax_year: number
-  withholder_npwp?: string | null
-  withholder_name?: string | null
-  withholder_nitku?: string | null
   recipient_identity_number: string
   recipient_name: string
-  recipient_address?: string | null
-  recipient_nitku?: string | null
-  ptkp_status?: string | null
-  ter_category?: string | null
   tax_object_code: string
-  income_type: string
   tax_nature: Bp21TaxNature
   tax_facility: Bp21TaxFacility
-  previous_gross_income?: number
-  gross_income: number
-  dpp_percent: number
   rate_percent: number
   kap_kjs?: string | null
   document_type?: string | null
   document_number?: string | null
   document_date?: string | null
   document_nitku?: string | null
+}
+
+interface SlipWithholderFields {
+  withholder_npwp?: string | null
+  withholder_name?: string | null
+  withholder_nitku?: string | null
+  recipient_address?: string | null
+  recipient_nitku?: string | null
+}
+
+interface SlipTreatyFields {
+  negara_treaty: string | null
+  pasal_treaty: string | null
+  nomor_skd: string | null
+  tarif_treaty_basis_points: number | null
+}
+
+export interface Bp21Read extends BaseSlipRead {
+  withholder_npwp: string | null
+  withholder_name: string | null
+  withholder_nitku: string | null
+  recipient_address: string | null
+  recipient_nitku: string | null
+  ptkp_status: string | null
+  ter_category: string | null
+  calculation_method: string | null
+  signer_id: number | null
+  signer_name: string | null
+  income_type: string
+  tax_type: string | null
+  previous_gross_income: number
+}
+
+export interface Bp21Create extends BaseSlipCreate, SlipWithholderFields {
+  ptkp_status?: string | null
+  ter_category?: string | null
+  income_type: string
+  previous_gross_income?: number
+  gross_income: number
+  dpp_percent: number
 }
 
 export interface Paginated<T> {
@@ -379,76 +397,24 @@ export type Bp26SptFlag =
 
 export type Bp21SptFlag = Bp26SptFlag
 
-export interface Bp26Read {
-  id: number
-  tenant_id: number
-  class_id: number | null
-  siswa_id: number
-  siswa_name?: string | null
-  created_by_id: number
-  status: Bp26Status
-  withholding_number: string | null
-  issued_at: string | null
-  invalid_reason: string | null
-  spt_flag: Bp26SptFlag | null
-  tax_month: number
-  tax_year: number
-  electronic_signature_status: string
-  recipient_identity_number: string
-  recipient_name: string
+export interface Bp26Read extends BaseSlipRead, SlipTreatyFields {
   tax_type: string
-  tax_object_code: string
   tax_object_name: string
-  tax_nature: Bp26TaxNature
-  tax_facility: Bp26TaxFacility
-  gross_income: number
-  dpp: number
-  dpp_percent: number
-  rate_percent: number
-  income_tax: number
-  kap_kjs: string | null
-  negara_treaty: string | null
-  pasal_treaty: string | null
-  nomor_skd: string | null
-  tarif_treaty_basis_points: number | null
   ter_category: string | null
   calculation_method: string | null
   signer_id: number | null
   signer_name: string | null
-  document_type: string | null
-  document_number: string | null
-  document_date: string | null
-  document_nitku: string | null
-  score: number | null
-  teacher_feedback: string | null
-  created_at: string | null
-  updated_at: string | null
 }
 
-export interface Bp26Create {
-  class_id?: number | null
-  siswa_id?: number | null
-  tax_month: number
-  tax_year: number
-  recipient_identity_number: string
-  recipient_name: string
+export interface Bp26Create extends BaseSlipCreate {
   tax_type?: string
-  tax_object_code: string
   tax_object_name: string
-  tax_nature: Bp26TaxNature
-  tax_facility: Bp26TaxFacility
   gross_income: number
   dpp_percent: number
-  rate_percent: number
-  kap_kjs?: string | null
   negara_treaty?: string | null
   pasal_treaty?: string | null
   nomor_skd?: string | null
   tarif_treaty_basis_points?: number | null
-  document_type?: string | null
-  document_number?: string | null
-  document_date?: string | null
-  document_nitku?: string | null
 }
 
 export type Bp26ListResponse = Paginated<Bp26Read>
@@ -484,85 +450,28 @@ export type BppuTaxNature = Bp21TaxNature
 export type BppuTaxFacility = Bp21TaxFacility
 export type BppuSptFlag = Bp26SptFlag
 
-export interface BppuRead {
-  id: number
-  tenant_id: number
-  class_id: number | null
-  siswa_id: number
-  siswa_name?: string | null
-  created_by_id: number
-  status: BppuStatus
-  withholding_number: string | null
-  issued_at: string | null
-  invalid_reason: string | null
-  spt_flag: BppuSptFlag | null
-  tax_month: number
-  tax_year: number
-  electronic_signature_status: string
+export interface BppuRead extends BaseSlipRead, SlipTreatyFields {
   withholder_npwp: string | null
   withholder_name: string | null
   withholder_nitku: string | null
-  recipient_identity_number: string
-  recipient_name: string
   recipient_address: string | null
   recipient_nitku: string | null
   ptkp_status: string | null
   tax_type: string | null
-  tax_object_code: string
   tax_object_name: string | null
   income_type: string | null
-  tax_nature: BppuTaxNature
-  tax_facility: BppuTaxFacility
   previous_gross_income: number
-  gross_income: number
-  dpp: number
-  dpp_percent: number
-  rate_percent: number
-  income_tax: number
-  kap_kjs: string | null
-  negara_treaty: string | null
-  pasal_treaty: string | null
-  nomor_skd: string | null
-  tarif_treaty_basis_points: number | null
-  document_type: string | null
-  document_number: string | null
-  document_date: string | null
-  document_nitku: string | null
-  score: number | null
-  teacher_feedback: string | null
-  created_at: string | null
-  updated_at: string | null
 }
 
-export interface BppuCreate {
-  class_id?: number | null
-  siswa_id?: number | null
-  tax_month: number
-  tax_year: number
-  withholder_npwp?: string | null
-  withholder_name?: string | null
-  withholder_nitku?: string | null
-  recipient_identity_number: string
-  recipient_name: string
-  recipient_address?: string | null
-  recipient_nitku?: string | null
+export interface BppuCreate extends BaseSlipCreate, SlipWithholderFields {
   tax_type?: string | null
-  tax_object_code: string
   tax_object_name?: string | null
   income_type?: string | null
-  tax_nature: BppuTaxNature
-  tax_facility: BppuTaxFacility
   previous_gross_income?: number
   gross_income?: number
   dpp_percent?: number
   /** Dasar Pengenaan Pajak entered directly (BPPU form); backend stores it at 100%. */
   dpp?: number
-  rate_percent: number
-  kap_kjs?: string | null
-  document_type?: string | null
-  document_number?: string | null
-  document_date?: string | null
-  document_nitku?: string | null
 }
 
 export type BppuListResponse = Paginated<BppuRead>
@@ -614,25 +523,9 @@ export interface A1A2ListResponse {
   total: number
 }
 
-export interface BppuImportRowResult {
-  row: number
-  success: boolean
-  id: number | null
-  error: string | null
-}
-
-export interface BppuImportResult {
-  total_rows: number
-  imported: number
-  failed: number
-  results: BppuImportRowResult[]
-}
-
-export interface BppuBulkIssueResult {
-  issued: number
-  failed: number
-  results: BppuImportRowResult[]
-}
+export type BppuImportRowResult = Bp26ImportRowResult
+export type BppuImportResult = Bp26ImportResult
+export type BppuBulkIssueResult = Bp26BulkIssueResult
 
 export interface TierPtkp {
   id: number
@@ -842,22 +735,7 @@ export interface TaxInvoiceBulkIssueResult {
 export type TaxInputCreditStatus = 'not_credited' | 'credited' | 'uncredited'
 export type TaxInputOrigin = 'prepopulated' | 'manual'
 
-export interface TaxInputLineCreate {
-  line_type: TaxInvoiceLineType
-  item_code?: string | null
-  item_name: string
-  unit: string
-  unit_price: number
-  quantity: number
-  discount: number
-  dpp?: number | null
-  use_dpp_other: boolean
-  dpp_other?: number | null
-  ppn_rate_percent: number
-  ppn?: number | null
-  ppnbm_rate_percent: number
-  ppnbm?: number | null
-}
+export type TaxInputLineCreate = TaxInvoiceLineCreate
 
 export interface TaxInputBroadcastCreate {
   class_id: number
@@ -882,96 +760,25 @@ export interface TaxInputBroadcastResult {
   invoice_ids: number[]
 }
 
-export interface TaxInputLineRead extends TaxInputLineCreate {
-  id: number
-  invoice_id: number
-  line_order: number
-  total_price: number
-  dpp: number
-  dpp_other: number
-  ppn: number
-  ppnbm: number
-}
+export type TaxInputLineRead = TaxInvoiceLineRead
 
-export interface TaxInputCreate {
-  class_id?: number | null
-  siswa_id?: number | null
+export type TaxInputCreate = Omit<
+  TaxInvoiceCreate,
+  'additional_info_code' | 'facility_stamp_code' | 'buyer_siswa_id'
+> & {
   source_invoice_id?: number | null
-  is_advance_payment: boolean
-  is_settlement: boolean
-  transaction_code: string
-  invoice_date: string
-  invoice_kind: TaxInvoiceKind
-  tax_month: number
-  tax_year: number
-  reference?: string | null
-  seller_npwp?: string | null
-  seller_name?: string | null
-  seller_address?: string | null
-  seller_idtku?: string | null
-  buyer_identity_type: BuyerIdentityType
-  buyer_identity_number: string
-  buyer_country: string
-  buyer_document_number?: string | null
-  buyer_name: string
-  buyer_address?: string | null
-  buyer_idtku?: string | null
-  buyer_email?: string | null
-  lines: TaxInputLineCreate[]
 }
 
 export type TaxInputUpdate = Partial<TaxInputCreate>
 
-export interface TaxInputRead {
-  id: number
-  tenant_id: number
-  class_id: number | null
-  siswa_id: number
-  siswa_name?: string | null
-  created_by_id: number
-  status: TaxInvoiceStatus
-  status_faktur: StatusFaktur
-  spt_flag: Bp21SptFlag | null
-  invoice_number: string | null
-  issued_at: string | null
-  invalid_reason: string | null
-  electronic_signature_status: string
+export type TaxInputRead = Omit<
+  TaxInvoiceRead,
+  'signer_id' | 'signer_name' | 'additional_info_code' | 'facility_stamp_code' | 'buyer_siswa_id'
+> & {
   credit_status: TaxInputCreditStatus
   credited_at: string | null
   source_invoice_id: number | null
   origin: TaxInputOrigin
-  is_advance_payment: boolean
-  is_settlement: boolean
-  transaction_code: string
-  invoice_date: string
-  invoice_kind: TaxInvoiceKind
-  tax_month: number
-  tax_year: number
-  reference: string | null
-
-  seller_npwp: string | null
-  seller_name: string | null
-  seller_address: string | null
-  seller_idtku: string | null
-  buyer_identity_type: BuyerIdentityType
-  buyer_identity_number: string
-  buyer_country: string
-  buyer_document_number: string | null
-  buyer_name: string
-  buyer_address: string | null
-  buyer_idtku: string | null
-  buyer_email: string | null
-  total_price: number
-  total_discount: number
-  total_dpp: number
-  total_dpp_other: number
-  total_ppn: number
-  total_ppnbm: number
-  score: number | null
-  teacher_feedback: string | null
-  created_at: string | null
-  updated_at: string | null
-  lines: TaxInputLineRead[]
 }
 
 export type TaxInputListResponse = Paginated<TaxInputRead>
@@ -1437,6 +1244,9 @@ export interface GuruDashboard {
   students: GuruStudentProgress[]
   grading_total: number
   tugas_pending_grading?: number
+  pbk_pending?: number
+  tagihan_open?: number
+  angsuran_active?: number
   grading_by_module: GradingModuleCount[]
   grading_items: GradingItem[]
 }

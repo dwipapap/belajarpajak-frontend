@@ -31,10 +31,6 @@ export const transactionCodeOptions: { label: string, value: string }[] = [
   { label: '10 - Penyerahan Lainnya', value: '10' }
 ]
 
-export const transactionCodeLabel: Record<string, string> = Object.fromEntries(
-  transactionCodeOptions.map(item => [item.value, item.label])
-)
-
 export const transactionCodeFilterOptions: { label: string, value: string | undefined }[] = [
   { label: 'Pilih Kode Transaksi', value: undefined },
   ...transactionCodeOptions
@@ -51,12 +47,6 @@ export const invoiceKindOptions: { label: string, value: TaxInvoiceKind }[] = [
   { label: 'Normal', value: 'normal' }
   // 'pengganti' is intentionally not offered: the backend rejects it (item 6).
 ]
-
-export const invoiceKindLabel = {
-  normal: 'Normal',
-  pengganti: 'Pengganti',
-  dibatalkan: 'Dibatalkan'
-} satisfies Record<TaxInvoiceKind, string>
 
 export const lineTypeOptions: { label: string, value: TaxInvoiceLineType }[] = [
   { label: 'Barang', value: 'barang' },
@@ -100,10 +90,6 @@ export const unitOptionsByType: Record<TaxInvoiceLineType, string[]> = {
     'Menit', 'Minggu', 'Persen', 'Tahun'
   ]
 }
-
-export const unitOptions = [
-  ...new Set([...unitOptionsByType.barang, ...unitOptionsByType.jasa])
-]
 
 /** Kode Barang/Jasa from the manual's lampiran; "000000" is the general fallback for both. */
 export const GENERAL_ITEM_CODE = '000000'
@@ -150,25 +136,19 @@ export const ppnRateOptions = [
   { label: '0%', value: 0 }
 ]
 
-export const pageSizeOptions = [10, 25, 50, 100]
-
-export const creditStatusLabel: Record<TaxInputCreditStatus, string> = {
-  not_credited: 'Belum Dikreditkan',
-  credited: 'Dikreditkan',
-  uncredited: 'Tidak Dikreditkan'
-}
-
-export const creditStatusColor: Record<TaxInputCreditStatus, 'warning' | 'success' | 'neutral'> = {
-  not_credited: 'warning',
-  credited: 'success',
-  uncredited: 'neutral'
-}
+export const pageSizeOptions = [10, 25, 50, 100];
 
 export const creditTabs: { label: string, value: TaxInputCreditStatus }[] = [
   { label: 'Belum Dikreditkan', value: 'not_credited' },
   { label: 'Dikreditkan', value: 'credited' },
   { label: 'Tidak Dikreditkan', value: 'uncredited' }
 ]
+
+export const creditStatusColor: Record<TaxInputCreditStatus, 'warning' | 'success' | 'neutral'> = {
+  not_credited: 'warning',
+  credited: 'success',
+  uncredited: 'neutral'
+}
 
 export const taxInputOriginLabel: Record<TaxInputOrigin, string> = {
   prepopulated: 'Prepopulated',
@@ -194,7 +174,7 @@ export function formatInvoiceDate(iso: string | null | undefined) {
   return `${day}-${month}-${year}`
 }
 
-export interface CalculatedLine {
+interface CalculatedLine {
   total_price: number
   dpp: number
   dpp_other: number
